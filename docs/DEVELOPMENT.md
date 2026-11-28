@@ -45,7 +45,7 @@ Linux/macOS：
 ```powershell
 $env:DATA_DIR='./data'
 $env:LIBRARY_ROOTS='D:/Media/strm'
-$env:PUBLIC_URL='http://127.0.0.1:8096'
+$env:PUBLIC_URL='http://127.0.0.1:8099'
 $env:HOST='127.0.0.1'
 .\.venv\Scripts\python.exe -m maxhub
 ```
@@ -103,6 +103,7 @@ $env:PLAYWRIGHT_BROWSER_CHANNEL='msedge'
 node tests/desktop_browse.cjs
 node tests/desktop_profiles.cjs
 node tests/desktop_collections.cjs
+node tests/desktop_sources.cjs
 ```
 
 Linux/macOS 可用 `NODE_PATH="$PWD/.test-data/browser-tools/node_modules"`；未安装 Edge 时，通过本地 Playwright CLI `node .test-data/browser-tools/node_modules/playwright/cli.js install chromium` 安装测试浏览器，并清除 `PLAYWRIGHT_BROWSER_CHANNEL`。脚本仅使用 1440 × 1000、1100 × 800 桌面窗口，地址默认 `http://127.0.0.1:18099`，可用 `MAXHUB_TEST_URL` 指定。失败截图在 `artifacts/`，不用提交。
@@ -114,7 +115,7 @@ Linux/macOS 可用 `NODE_PATH="$PWD/.test-data/browser-tools/node_modules"`；�
 ```sh
 python tests/container_smoke.py prepare .test-data/container-smoke/media
 docker build -t maxhub:test .
-docker run -d --name maxhub-test --cap-drop ALL --security-opt no-new-privileges:true --publish 127.0.0.1:18097:8096 --env PUBLIC_URL=http://127.0.0.1:18097 --env SCAN_INTERVAL=0 --mount type=bind,src=<虚构媒体目录的绝对路径>,dst=/media,readonly --mount type=volume,src=maxhub-test-data,dst=/data maxhub:test
+docker run -d --name maxhub-test --cap-drop ALL --security-opt no-new-privileges:true --publish 127.0.0.1:18097:8099 --env PUBLIC_URL=http://127.0.0.1:18097 --env SCAN_INTERVAL=0 --env LIBRARY_ROOTS=/media --mount type=bind,src=<虚构媒体目录的绝对路径>,dst=/media,readonly --mount type=volume,src=maxhub-test-data,dst=/data maxhub:test
 python tests/container_smoke.py check http://127.0.0.1:18097
 docker restart maxhub-test
 python tests/container_smoke.py check http://127.0.0.1:18097 --expect-persisted

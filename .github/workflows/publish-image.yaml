@@ -47,13 +47,25 @@ jobs:
             --label "org.opencontainers.image.authors=robotq" \
             --tag "$IMAGE:$IMAGE_SHA" .
 
+      - name: Test empty-library defaults
+        run: |
+          docker run -d --name maxhub-empty-ci \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --publish 127.0.0.1:18098:8099 "$IMAGE:$IMAGE_SHA"
+          python3 tests/container_smoke.py check http://127.0.0.1:18098 --expect-empty
+          docker exec maxhub-empty-ci python -m maxhub.healthcheck
+          docker restart maxhub-empty-ci
+          python3 tests/container_smoke.py check http://127.0.0.1:18098 --expect-empty
+          docker stop maxhub-empty-ci
+
       - name: Test the container
         run: |
           python3 tests/container_smoke.py prepare .test-data/container-smoke/media
           docker run -d --name maxhub-ci \
             --cap-drop ALL --security-opt no-new-privileges:true \
-            --publish 127.0.0.1:18097:8096 \
+            --publish 127.0.0.1:18097:8099 \
             --env PUBLIC_URL=http://127.0.0.1:18097 --env SCAN_INTERVAL=0 \
+            --env LIBRARY_ROOTS=/media \
             --mount "type=bind,src=$PWD/.test-data/container-smoke/media,dst=/media,readonly" \
             --mount type=volume,src=maxhub-ci-data,dst=/data \
             "$IMAGE:$IMAGE_SHA"
@@ -83,4 +95,6 @@ jobs:
 
       - name: Show container logs on failure
         if: failure()
-        run: docker logs --tail 100 maxhub-ci || true
+        run: |
+          docker logs --tail 100 maxhub-empty-ci || true
+          docker logs --tail 100 maxhub-ci || true

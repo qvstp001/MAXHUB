@@ -4,18 +4,19 @@ services:
     container_name: maxhub
     restart: unless-stopped
     ports:
-      - "${MAXHUB_PORT:-${QMAXHUB_PORT:-8096}}:${PORT:-8096}"
+      - "${MAXHUB_PORT:-${QMAXHUB_PORT:-8099}}:${PORT:-8099}"
     environment:
       TZ: Asia/Shanghai
       DATA_DIR: /data
-      LIBRARY_ROOTS: /media
-      PORT: ${PORT:-8096}
-      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${MAXHUB_PORT:-${QMAXHUB_PORT:-8096}}}
+      LIBRARY_ROOTS: ${LIBRARY_ROOTS:-[]}
+      PORT: ${PORT:-8099}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${MAXHUB_PORT:-${QMAXHUB_PORT:-8099}}}
       PLAYBACK_PROXY_URL: ${PLAYBACK_PROXY_URL:-}
       SCAN_INTERVAL: ${SCAN_INTERVAL:-1800}
     volumes:
       - maxhub-data:/data
-      - ${MEDIA_PATH:-./media}:/media:ro
+      # 添加来源前，按需启用只读媒体挂载，再在网页设置中填写容器内路径。
+      # - ${MEDIA_PATH}:/media:ro
     security_opt:
       - no-new-privileges:true
     cap_drop:

@@ -36,15 +36,16 @@ curl -fsSL https://raw.githubusercontent.com/qvstp001/MAXHUB/main/.env.example -
 
 ```dotenv
 MEDIA_PATH=/vol1/1000/media/strm
-MAXHUB_PORT=8096
-MAXHUB_IMAGE_TAG=0.3.0
+MAXHUB_PORT=8099
+MAXHUB_IMAGE_TAG=latest
 MAXHUB_DATA_VOLUME=maxhub-data
-PUBLIC_URL=http://192.168.1.10:8096
+PUBLIC_URL=http://192.168.1.10:8099
 PLAYBACK_PROXY_URL=
 SCAN_INTERVAL=1800
+LIBRARY_ROOTS=[]
 ```
 
-`MEDIA_PATH` 指向包含 STRM、NFO 和图片的目录。`PLAYBACK_PROXY_URL` 填 LitePan 实际显示的反代入口；留空使用 STRM 地址直连。`SCAN_INTERVAL=0` 关闭定时扫描，启动时仍扫描一次。
+默认端口为 8099，媒体来源为空。`MEDIA_PATH` 供后续只读挂载使用；`PLAYBACK_PROXY_URL` 填 LitePan 实际显示的反代入口，留空使用 STRM 地址直连。`SCAN_INTERVAL=0` 关闭定时扫描；已有来源时启动扫描一次，没有来源时不扫描。
 
 ### 2. 启动
 
@@ -53,9 +54,11 @@ docker compose -f compose.ghcr.yaml pull
 docker compose -f compose.ghcr.yaml up -d
 ```
 
-打开 `.env` 中的 `PUBLIC_URL`，等待首次扫描完成即可浏览。飞牛 Docker 的 Compose 项目也可使用同一份配置。端口被占用时，同时修改 `MAXHUB_PORT` 和 `PUBLIC_URL`。
+打开 `.env` 中的 `PUBLIC_URL`。首次使用在「设置 → 媒体来源」添加容器内的目录，每行一个；留空保存可移除全部来源。飞牛 Docker 的 Compose 项目也可使用同一份配置。端口被占用时，同时修改 `MAXHUB_PORT` 和 `PUBLIC_URL`。
 
-媒体只读挂载到 `/media`；索引、收藏、清单和缩略图保存在命名卷 `maxhub-data`。容器以 UID/GID `10001:10001` 运行，需能读取和遍历媒体目录。环境变量只用于首次初始化，之后的播放设置在网页「设置」中修改。
+Compose 默认只挂载数据卷。添加媒体前，在飞牛容器配置中增加只读文件夹挂载，或启用 Compose 中注释的 `MEDIA_PATH:/media:ro` 行，再在网页填写 `/media`；也可挂载为 `/movies` 等其它路径并填写对应路径。网页不会创建宿主机挂载。
+
+索引、收藏、清单和设置保存在数据卷 `/data`。容器以 UID/GID `10001:10001` 运行，需要对宿主机媒体目录拥有读取和目录遍历权限；只读挂载不会自动授予这些权限。权限不足时，在 NAS 上授予容器运行用户所需的读取权限，媒体挂载保持只读。环境变量仅用于首次初始化；网页保存的媒体来源和播放设置会在重启后保留。
 
 ### 3. 更新
 
@@ -67,6 +70,8 @@ docker compose -f compose.ghcr.yaml up -d
 ```
 
 更新时保留 `MAXHUB_DATA_VOLUME` 和容器内媒体挂载路径。已有 QMaxHub 数据迁移、多目录挂载及备份方法见[数据与升级](docs/USAGE.md#数据与升级)。
+
+已有容器显式设置的 `PORT`、端口映射和环境变量会继续保留。采用 8099 时同步调整主机和容器端口，并检查 `PUBLIC_URL`；媒体来源可在网页清空，不需要删除数据卷或重置收藏。`0.3.0` 固定标签保留对应版本，使用 `latest` 获取主分支的默认值修复。
 
 ## 镜像与版本
 

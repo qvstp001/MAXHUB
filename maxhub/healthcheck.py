@@ -5,7 +5,7 @@ import sys
 
 
 def main():
-    connection = http.client.HTTPConnection('127.0.0.1', int(os.getenv('PORT', '8096')), timeout=2)
+    connection = http.client.HTTPConnection('127.0.0.1', int(os.getenv('PORT', '8099')), timeout=2)
     try:
         connection.request('GET', '/health')
         response = connection.getresponse()

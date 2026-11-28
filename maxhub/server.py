@@ -6,6 +6,7 @@ import mimetypes
 import os
 import re
 import secrets
+import stat
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -39,10 +40,14 @@ def base_url(value, optional=False):
 
 
 class App:
-    def __init__(self, data, roots, public_url='http://localhost:8096', proxy_url=''):
+    def __init__(self, data, roots=(), public_url='http://localhost:8099', proxy_url=''):
         self.store = Store(data)
         self.artwork = Artwork(data)
-        self.scanner = Scanner(self.store, roots)
+        saved_roots = self.store.get('roots')
+        if saved_roots is None:
+            saved_roots = [str(Path(root).resolve()) for root in roots]
+            self.store.put({'roots': saved_roots})
+        self.scanner = Scanner(self.store, saved_roots)
         initial = {'public_url': base_url(public_url), 'proxy_url': base_url(proxy_url, True),
                    'playback_mode': 'proxy' if proxy_url else 'direct',
                    'rewrite_from': '', 'rewrite_to': '', 'scan_interval': max(0, int(os.getenv('SCAN_INTERVAL', '1800')))}
@@ -67,7 +72,7 @@ class App:
         return {**{k: self.store.get(k) for k in keys}, 'roots': [str(r) for r in self.scanner.roots], 'version': __version__}
 
     def save_settings(self, values):
-        allowed = {'public_url', 'proxy_url', 'playback_mode', 'rewrite_from', 'rewrite_to', 'scan_interval'}
+        allowed = {'public_url', 'proxy_url', 'playback_mode', 'rewrite_from', 'rewrite_to', 'scan_interval', 'roots'}
         if set(values) - allowed:
             raise ValueError('包含不能修改的设置')
         for key in ('public_url', 'proxy_url', 'rewrite_from', 'rewrite_to'):
@@ -82,7 +87,40 @@ class App:
             raise ValueError('地址替换的来源和目标需要同时填写')
         if type(merged['scan_interval']) is not int or not 0 <= merged['scan_interval'] <= 604800:
             raise ValueError('扫描间隔应为 0–604800 秒，0 表示关闭')
-        self.store.put(values)
+        if 'roots' not in values:
+            self.store.put(values)
+            return
+        roots = values['roots']
+        if not isinstance(roots, list) or len(roots) > 32 or any(not isinstance(root, str) for root in roots):
+            raise ValueError('媒体来源需为目录列表，最多 32 个')
+        if not self.scanner.lock.acquire(blocking=False):
+            raise ValueError('扫描正在进行，请完成后再修改媒体来源')
+        try:
+            prepared = []
+            for value in roots:
+                path = Path(value.strip())
+                if not value.strip() or not path.is_absolute() or any(c in value for c in '\x00\r\n'):
+                    raise ValueError('请填写容器内媒体目录的绝对路径')
+                try:
+                    path = path.resolve()
+                    if not stat.S_ISDIR(path.stat().st_mode):
+                        raise ValueError(f'媒体目录不存在或不是目录：{path}')
+                    with os.scandir(path) as entries:
+                        next(entries, None)
+                    if not os.access(path, os.X_OK):
+                        raise PermissionError(str(path))
+                except PermissionError:
+                    raise ValueError(f'无权读取媒体目录：{path}。请检查容器运行用户的读取和目录遍历权限。') from None
+                except OSError as error:
+                    raise ValueError(f'媒体目录不可访问：{path}（{error.strerror}）') from None
+                if path not in prepared:
+                    prepared.append(path)
+            status = {'running': False, 'processed': 0, 'updated': 0, 'unchanged': 0, 'errors': [], 'finished': None}
+            self.store.put({**values, 'roots': [str(path) for path in prepared], 'last_scan': status})
+            self.scanner.roots = prepared
+            self.scanner.status = status
+        finally:
+            self.scanner.lock.release()
 
     def source(self, resource):
         root = Path(resource['root'])
@@ -133,11 +171,12 @@ class App:
                 'IsFolder': False, 'UserData': {'Played': movie['watched'], 'IsFavorite': movie['favorite']}}
 
     def schedule(self, stop):
-        self.scanner.start()
+        if self.scanner.roots:
+            self.scanner.start()
         last = time.monotonic()
         while not stop.wait(5):
             interval = self.store.get('scan_interval', 1800)
-            if interval and time.monotonic() - last >= interval and self.scanner.start():
+            if self.scanner.roots and interval and time.monotonic() - last >= interval and self.scanner.start():
                 last = time.monotonic()
 
 
@@ -415,7 +454,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(404, {'error': '接口不存在'})
 
 
-def make_server(app, host='0.0.0.0', port=8096):
+def make_server(app, host='0.0.0.0', port=8099):
     server = ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True
     server.app = app
