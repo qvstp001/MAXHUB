@@ -118,6 +118,11 @@ def check(base, expect_persisted=False, expect_empty=False):
     require(request(movie['samples'][0] + '?size=preview')[1]['Content-Type'] == 'image/webp',
             'small gallery previews generated inside container')
     identity = movie['id']
+    for file in ('subtitles.js', 'portraits.js', 'extras.css'):
+        require(request('/' + file)[0] == 200, 'optional media controls available in image')
+    require(not request('/api/portraits/job')[2]['running'], 'portrait downloads do not start automatically')
+    subtitles = request(f'/api/movies/{identity}/subtitles?' + urlencode({'resource_id': movie['resources'][0]['id']}))[2]
+    require(subtitles['items'] == [] and subtitles['selected'] is None, 'new subtitle cache starts empty without network access')
     require(request(f'/api/movies/{identity}/state', {'favorite': True, 'watched': True, 'rating': 4})[0] == 200, 'user state saved to data volume')
     settings = request('/api/settings')[2]
     info = request(f'/Items/{identity}/PlaybackInfo', {}, {'X-Emby-Token': settings['api_key']})

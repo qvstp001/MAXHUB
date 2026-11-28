@@ -17,6 +17,8 @@ from .scanner import IMAGE_EXT, Scanner, bounded, strm_target
 from .store import Store
 from .artwork import Artwork
 from .collections import CollectionNotFound
+from .portraits import Portraits
+from .subtitles import Subtitles
 
 WEB = Path(__file__).resolve().parent.parent / 'web'
 
@@ -43,6 +45,8 @@ class App:
     def __init__(self, data, roots=(), public_url='http://localhost:8099', proxy_url=''):
         self.store = Store(data)
         self.artwork = Artwork(data)
+        self.portraits = Portraits(self.store, data)
+        self.subtitles = Subtitles(self.store, data)
         saved_roots = self.store.get('roots')
         if saved_roots is None:
             saved_roots = [str(Path(root).resolve()) for root in roots]
@@ -175,7 +179,7 @@ class App:
         item.update(poster=prefix + '/poster' if movie['poster'] else None,
                     cover=prefix + '/cover' if movie['cover'] else None,
                     samples=[f'{prefix}/sample/{i}' for i in range(len(movie['samples']))],
-                    actors=[{**a, 'thumb': f'{prefix}/actor/{i}' if a['thumb'] else None} for i, a in enumerate(movie['actors'])],
+                    actors=self.portraits.decorate([{**a, 'thumb': f'{prefix}/actor/{i}' if a['thumb'] else None} for i, a in enumerate(movie['actors'])]),
                     resources=[resource(r) for r in movie['resources']])
         item['resource_count'] = len(movie['resources'])
         return item
@@ -295,7 +299,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(body={'status': 'ok', 'version': __version__})
         if path == '/favicon.ico' and not post:
             return self.send(204)
-        if path in ('/', '/app.js', '/styles.css', '/catalog-controls.css', '/profiles.css', '/collections.css', '/collections.js', '/theme.js', '/browse-state.js', '/folder-browser.js', '/filter-picker.js', '/movie-detail.js', '/favicon.svg') and not post:
+        if path in ('/', '/app.js', '/styles.css', '/catalog-controls.css', '/profiles.css', '/collections.css', '/collections.js', '/theme.js', '/browse-state.js', '/folder-browser.js', '/filter-picker.js', '/movie-detail.js', '/subtitles.js', '/portraits.js', '/extras.css', '/favicon.svg') and not post:
             file = WEB / ('index.html' if path == '/' else path[1:])
             return self.send(body=file.read_bytes(), content_type=mimetypes.guess_type(file)[0] or 'text/plain',
                              headers={'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; media-src 'self' http: https:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
@@ -351,14 +355,50 @@ class Handler(BaseHTTPRequestHandler):
 
     def api(self, path, query, post):
         collections = self.app.store.collections
+        if path == '/api/portraits/job':
+            if post:
+                values = self.body()
+                if set(values) - {'cancel'} or ('cancel' in values and type(values['cancel']) is not bool):
+                    raise ValueError('无效的头像补全请求')
+                if values.get('cancel') is True:
+                    self.app.portraits.cancelled.set()
+                else:
+                    return self.send(body=self.app.portraits.start())
+            return self.send(body=self.app.portraits.status.copy())
+        if path == '/api/portraits' and post:
+            values = self.body()
+            result = self.app.portraits.reset(values.get('name')) if values.get('reset') is True else self.app.portraits.acquire(values.get('name'), values.get('query', ''))
+            return self.send(body=result)
+        portrait = re.fullmatch(r'/api/portraits/([a-f0-9]{64}\.webp)', path)
+        if portrait and not post:
+            return self.send(body=(self.app.portraits.directory / portrait[1]).read_bytes(), content_type='image/webp',
+                             headers={'Cache-Control': 'public, max-age=31536000, immutable'})
+        if path == '/api/subtitles/search' and not post:
+            return self.send(body=self.app.subtitles.search(query.get('q', [''])[0], query.get('source', ['xunlei'])[0], int(query.get('offset', ['0'])[0])))
+        if path == '/api/subtitles/files' and not post:
+            return self.send(body={'files': self.app.subtitles.files(query.get('source', [''])[0], query.get('id', [''])[0])})
+        saved = re.fullmatch(r'/api/subtitles/saved/([a-f0-9]{32})/(track|download)', path)
+        if saved and not post:
+            file, fmt = self.app.subtitles.file(saved[1], saved[2] == 'download')
+            headers = {'Content-Disposition': f'attachment; filename="subtitle.{fmt}"'} if saved[2] == 'download' else None
+            return self.send(body=file.read_bytes(), content_type='application/octet-stream' if saved[2] == 'download' else 'text/vtt; charset=utf-8', headers=headers)
+        subtitle = re.fullmatch(r'/api/movies/([^/]+)/subtitles', path)
+        if subtitle:
+            movie = self.app.store.movie(subtitle[1])
+            values = self.body() if post else {}
+            resource = values.get('resource_id') if post else query.get('resource_id', [''])[0]
+            if not movie or not any(r['id'] == resource for r in movie['resources']):
+                return self.send(404, {'error': '影片的播放资源不存在'})
+            return self.send(body=self.app.subtitles.select(resource, values) if post else self.app.subtitles.tracks(resource))
         if path == '/api/favorites/actors':
             if post:
                 values = self.body()
                 if set(values) != {'name', 'favorite'}:
                     raise ValueError('需要 name 和 favorite')
                 return self.send(body=collections.favorite_actor(values['name'], values['favorite']))
-            return self.send(body=collections.actors(int(query.get('page', ['1'])[0]),
-                int(query.get('limit', ['60'])[0]), query.get('search', [''])[0]))
+            data = collections.actors(int(query.get('page', ['1'])[0]), int(query.get('limit', ['60'])[0]), query.get('search', [''])[0])
+            self.app.portraits.decorate(data['items'])
+            return self.send(body=data)
         if path == '/api/lists':
             if post:
                 values = self.body()
@@ -412,12 +452,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/stats' and not post:
             return self.send(body=self.app.store.catalog.stats())
         if path == '/api/facets' and not post:
-            return self.send(body=self.app.store.catalog.facets(query.get('kind', ['actor'])[0],
-                int(query.get('page', ['1'])[0]), int(query.get('limit', ['100'])[0]), query.get('search', [''])[0]))
+            data = self.app.store.catalog.facets(query.get('kind', ['actor'])[0], int(query.get('page', ['1'])[0]), int(query.get('limit', ['100'])[0]), query.get('search', [''])[0])
+            if query.get('kind', ['actor'])[0] == 'actor':
+                self.app.portraits.decorate(data['items'])
+            return self.send(body=data)
         if path == '/api/entities' and not post:
             entity = self.app.store.catalog.entity(query.get('kind', [''])[0], query.get('name', [''])[0])
             if entity and entity['kind'] == 'actor':
                 entity['favorite'] = collections.is_favorite_actor(entity['name'])
+                self.app.portraits.decorate([entity])
+            if entity:
+                self.app.portraits.decorate(entity['related']['actors'])
             return self.send(body=entity) if entity else self.send(404, {'error': '本地媒体库中未找到该资料'})
         if path == '/api/folders' and not post:
             return self.send(body=self.app.store.catalog.folders(query.get('root', [''])[0], query.get('path', [''])[0],

@@ -1,7 +1,7 @@
 'use strict';
 globalThis.MovieDetail=class MovieDetail {
   constructor(options) {
-    this.options=options;this.dialog=document.querySelector('#detail');this.photo=document.querySelector('#lightbox');
+    this.options=options;this.subtitles=new SubtitleControls(options);this.dialog=document.querySelector('#detail');this.photo=document.querySelector('#lightbox');
     this.version=0;this.playVersion=0;this.resources=new Map();this.queue=[];this.player='browser';
     this.dialog.onclick=event=>{
       if(event.target===this.dialog){this.close();return;}
@@ -21,14 +21,14 @@ globalThis.MovieDetail=class MovieDetail {
       else if(this.dialog.open&&['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();this.move(event.key==='ArrowRight'?1:-1);}
     });
   }
-  cancel(){this.stopVideo();this.version++;this.playVersion++;this.controller?.abort();this.playController?.abort();this.data=null;this.links=null;if(this.photo.open)this.photo.close();}
+  cancel(){this.subtitles.cancel();this.stopVideo();this.version++;this.playVersion++;this.controller?.abort();this.playController?.abort();this.data=null;this.links=null;if(this.photo.open)this.photo.close();}
   close(){this.cancel();this.dialog.close();}
   toolbar() {
     const {esc,icon}=this.options,index=this.queue.indexOf(this.id);
     return `<header class="detail-toolbar"><span class="detail-toolbar-label">${esc(this.data?.code||'影片详情')}</span><div class="detail-page-controls"><button class="icon-button" data-detail-action="previous" aria-label="上一部影片" ${index<=0?'disabled':''}>${icon('left')}</button><span>${index>=0?'本页 '+(index+1)+' / '+this.queue.length:''}</span><button class="icon-button" data-detail-action="next" aria-label="下一部影片" ${index<0||index>=this.queue.length-1?'disabled':''}>${icon('arrow')}</button></div><button class="icon-button" data-detail-action="close" aria-label="关闭详情">${icon('close')}</button></header>`;
   }
   async open(id,queue) {
-    this.stopVideo();
+    this.subtitles.cancel();this.stopVideo();
     this.controller?.abort();this.playController?.abort();if(this.photo.open)this.photo.close();
     const version=++this.version;this.playVersion++;this.id=id;this.data=null;this.links=null;
     if(queue)this.queue=[...new Set(queue)];if(!this.queue.includes(id))this.queue=[id];
@@ -64,7 +64,7 @@ globalThis.MovieDetail=class MovieDetail {
     this.dialog.querySelector('.detail-media').insertAdjacentHTML('afterbegin','<section id="detail-browser" class="detail-browser" aria-label="网页播放器" hidden><video controls playsinline preload="none" aria-label="影片播放"></video><p class="browser-status" role="status">点击「网页播放」后加载视频。</p></section>');
     this.dialog.setAttribute('aria-label',m.title);
     this.dialog.querySelector('#detail-resource').onchange=event=>this.selectResource(event.target.value);
-    this.paintResource();this.imageFallbacks(this.dialog);
+    this.paintResource();this.mountSubtitles();this.imageFallbacks(this.dialog);
     const gallery=this.dialog.querySelector('.detail-gallery');if(gallery)gallery.ontoggle=()=>{if(gallery.open&&!this.galleryShown)this.morePhotos();};
     this.dialog.querySelector('[aria-label="关闭详情"]').focus({preventScroll:true});
   }
@@ -73,7 +73,12 @@ globalThis.MovieDetail=class MovieDetail {
     this.stopVideo();this.dialog.querySelector('#detail-browser').hidden=true;
     this.selected=resource;this.resources.set(this.id,id);if(this.resources.size>100)this.resources.delete(this.resources.keys().next().value);
     this.playVersion++;this.playController?.abort();this.links=null;
-    this.setPlayBusy(false);this.dialog.querySelector('.detail-play-error').hidden=true;this.paintResource();
+    this.setPlayBusy(false);this.dialog.querySelector('.detail-play-error').hidden=true;this.paintResource();this.mountSubtitles();
+  }
+  mountSubtitles() {
+    let target=this.dialog.querySelector('.detail-subtitles');
+    if(!target){target=document.createElement('div');target.className='detail-subtitles';this.dialog.querySelector('.detail-playback').after(target);}
+    this.subtitles.mount(target,this.data,this.selected,this.dialog.querySelector('video'));
   }
   paintResource() {
     const r=this.selected,{esc,icon,folderHref}=this.options,target=this.dialog.querySelector('.detail-resource-location');
@@ -125,7 +130,7 @@ globalThis.MovieDetail=class MovieDetail {
     const current=()=>videoVersion===this.videoVersion&&id===this.id&&resource===this.selected?.id&&this.dialog.open&&this.player==='browser';
     const failed=()=>{if(!current())return;status.textContent=video.error?.code===2?'视频连接失败，请检查播放入口、STRM 令牌或网络，也可改用 PotPlayer。':'浏览器无法解码或读取此视频，请改用 PotPlayer；本应用不转码。';};
     video.onerror=failed;video.onloadedmetadata=()=>{if(current())status.textContent='可使用视频控制条暂停、拖动进度和全屏。';};
-    status.textContent='正在连接视频…';video.src=this.links.url;
+    status.textContent='正在连接视频…';video.src=this.links.url;this.subtitles.attach();
     video.play().catch(error=>{if(current()&&error.name!=='AbortError'){if(video.error)failed();else status.textContent='浏览器未开始播放，请点击视频控制条的播放按钮。';}});
     video.scrollIntoView({block:'nearest'});
   }

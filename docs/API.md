@@ -11,3 +11,9 @@
 `GET /api/settings` 返回媒体来源 `roots`。`POST /api/settings` 可提交 `{"roots":["/movies","/tv"]}`，最多 32 个容器内绝对目录；提交 `{"roots":[]}` 可清空。目录需要已挂载、存在且可读取和遍历。扫描期间修改来源返回 400；目录校验失败时整次设置保持原值。保存来源后不会自动扫描，后续手动扫描或定时扫描使用新来源。环境变量仅用于首次初始化，网页保存的值在重启后优先使用。
 
 旧 STRM 令牌兼容：`POST /api/settings` 可提交 `strm_token_origin`（HTTP(S) origin，不带路径）和 `strm_token`（LitePan `lpk_strm_…` 令牌）。省略令牌字段保留原值，空字符串移除；GET 只返回 origin 和 `strm_token_configured` 布尔值。原始 STRM 不变，签名播放与 Emby 元数据共用替换后的地址。网页原生播放器直接使用 `/api/movies/{id}/play` 的 `url`；不新增视频流接口。
+
+头像：`POST /api/portraits` 接受 `{name,query}`，`name` 必须为馆藏演员，`query` 为可选匹配艺名；`{name,reset:true}` 恢复本地头像。`GET /api/portraits/job` 查询批量进度，POST `{}` 补全缺失头像，POST `{cancel:true}` 停止。头像通过内容哈希的 `/api/portraits/{hash}.webp` 返回，演员相关响应使用缓存 URL。
+
+字幕：`GET /api/subtitles/search?source=xunlei|subtitlecat&q=...&offset=0` 每页六项，offset 以六递增、最多60项；`GET /api/subtitles/files?source=...&id=...` 取得可选语言。`GET /api/movies/{id}/subtitles?resource_id=...` 返回该资源的已缓存字幕、selected 和 delay。POST 同一路径提交 `{resource_id,source,id,index}` 下载并选择，或 `{resource_id,saved_id,delay}` 选择缓存／调整偏移，或 `{resource_id,off:true}` 关闭。只允许本影片的资源与字幕。
+
+字幕响应的 `url` 是同源 WebVTT，`download` 返回原始格式的附件。新增数据表 actor_portraits、resource_subtitles、selected_subtitles，不修改原电影/资源/收藏/密钥。来源下载固定 HTTPS 主机，逐跳验证且限制体积，不接受任意文件地址。
