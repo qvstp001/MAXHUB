@@ -93,7 +93,7 @@ const assert=require('node:assert/strict');
     assert.equal(await page.getByRole('button',{name:'上一部影片',exact:true}).isEnabled(),false);
     await page.keyboard.press('ArrowRight');await detail('DESK-001');
     await page.keyboard.press('ArrowLeft');await detail('DESK-000');
-    await page.locator('.detail-resource-location a').click();await count(40);
+    await page.locator('.detail-source summary').click();await page.locator('.detail-resource-location a').click();await count(40);
     assert.match(page.url(),/#folders/);assert.match(page.url(),/folder=/);
     await page.goBack();await count(80);
 
