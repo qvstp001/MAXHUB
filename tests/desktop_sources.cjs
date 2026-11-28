@@ -57,6 +57,23 @@ const {mkdirSync}=require('node:fs');
         await page.reload(); await roots.waitFor();
         assert.equal(await roots.inputValue(),original.join('\n'));
         assert.equal(await roots.getAttribute('readonly'),null);
+        await page.locator('summary').filter({hasText:'LitePan 旧令牌兼容'}).click();
+        const token='lpk_strm_synthetic_browser_token_12345';
+        await page.locator('[name=strm_token_origin]').fill('http://example.test:5211');
+        await page.locator('[name=strm_token]').fill(token);
+        const savePlayback=async()=>{
+          const [response]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/settings'&&r.request().method()==='POST'),page.getByRole('button',{name:'保存设置',exact:true}).click()]);
+          assert.equal(response.status(),200);return response.json();
+        };
+        let settings=await savePlayback();assert.equal(settings.strm_token_configured,true);assert(!JSON.stringify(settings).includes(token));
+        await page.waitForFunction(()=>document.querySelector('[name=strm_token]').value==='');
+        await page.reload();await roots.waitFor();
+        assert.equal(await page.locator('[name=strm_token]').inputValue(),'');
+        assert.match(await page.locator('[name=strm_token]').getAttribute('placeholder'),/已保存/);
+        settings=await savePlayback();assert.equal(settings.strm_token_configured,true);
+        await page.locator('summary').filter({hasText:'LitePan 旧令牌兼容'}).click();
+        await page.locator('[name=clear_strm_token]').check();
+        settings=await savePlayback();assert.equal(settings.strm_token_configured,false);
         const geometry=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
         assert(geometry.scroll<=geometry.width,JSON.stringify(geometry));
         assert.deepEqual(errors,[]);
@@ -65,6 +82,7 @@ const {mkdirSync}=require('node:fs');
       } finally {
         releaseScan();
         await page.request.post(base+'/api/settings',{data:{roots:original}});
+        await page.request.post(base+'/api/settings',{data:{strm_token:'',strm_token_origin:''}});
         await page.close();
       }
     }

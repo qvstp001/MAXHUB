@@ -94,6 +94,9 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.app.scanner.status['errors'], [])
 
     def test_lan_access_without_login_preserves_data_boundaries(self):
+        policy = self.request('/')[1]['Content-Security-Policy']
+        self.assertIn("media-src 'self' http: https:", policy)
+        self.assertIn("script-src 'self'", policy)
         status, _, data = self.request('/api/movies')
         self.assertEqual(status, 200)
         movie = data['items'][0]
@@ -141,6 +144,50 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.request('/api/settings', {'playback_mode': 'direct'})[0], 200)
         links = self.request(f'/api/movies/{self.movie()["id"]}/play', {})[2]
         self.assertTrue(links['url'].startswith('http://192.168.1.10:8096'))
+
+    def test_old_strm_token_is_replaced_only_for_the_configured_origin(self):
+        token = 'lpk_strm_' + 'synthetic_current_token_12345'
+        resource = self.app.store.resource(self.movie()['resources'][0]['id'])
+        path = Path(resource['path'])
+        original = 'http://old.example:5211/api/strm/play/1/file-id/t/old-token/f/video%20test.mp4?x=a%2Fb'
+        path.write_text(original, encoding='utf-8')
+        values = {'strm_token_origin': 'http://old.example:5211', 'strm_token': token}
+        status, _, settings = self.request('/api/settings', values)
+        self.assertEqual(status, 200)
+        self.assertTrue(settings['strm_token_configured'])
+        self.assertNotIn(token, json.dumps(settings))
+        self.assertNotIn(token, json.dumps(self.request('/api/settings')[2]))
+        expected = original.replace('/t/old-token/', '/t/' + token + '/')
+        self.assertEqual(self.app.source(resource), expected)
+        self.assertEqual(path.read_text(encoding='utf-8'), original)
+        restored = App(self.app.store.path.parent, [self.root])
+        self.assertEqual(restored.source(resource), expected)
+        # Signed MAXHUB playback and Emby metadata share the same freshly resolved URL.
+        links = self.request(f'/api/movies/{resource["movie_id"]}/play', {'resource_id': resource['id']})[2]
+        parsed = urlsplit(links['url'])
+        self.assertEqual(self.request(parsed.path + '?' + parsed.query)[1]['Location'], expected)
+        self.request('/api/settings', {'scan_interval': 0})
+        self.assertEqual(self.app.source(resource), expected)
+        for other in (original.replace('old.example', 'other.example'), original.replace(':5211', ':5212'),
+                      original.replace('/api/strm/play/', '/unrelated/')):
+            path.write_text(other, encoding='utf-8')
+            self.assertEqual(self.app.source(resource), other)
+        # Put the signature in the path, not the query.
+        path.write_text(original.replace('?x=', '/s/path-signature?x='), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, '路径签名'):
+            self.app.source(resource)
+        path.write_text(original, encoding='utf-8')
+        self.assertEqual(self.request('/api/settings', {'strm_token': ''})[0], 200)
+        self.assertFalse(self.request('/api/settings')[2]['strm_token_configured'])
+        self.assertEqual(self.app.source(resource), original)
+
+    def test_strm_token_validation_is_atomic(self):
+        for values in ({'strm_token': 'bad'}, {'strm_token': 123},
+                       {'strm_token': 'lpk_strm_synthetic_token_123456'},
+                       {'strm_token_origin': 'http://example.test/path'}):
+            self.assertEqual(self.request('/api/settings', {**values, 'scan_interval': 0})[0], 400)
+            self.assertNotEqual(self.app.store.get('scan_interval'), 0)
+            self.assertFalse(self.app.settings()['strm_token_configured'])
 
     def test_media_sources_are_editable_without_resetting_movies_or_keys(self):
         movie = self.movie()

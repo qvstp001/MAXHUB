@@ -10,7 +10,7 @@ import stat
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from . import __version__
 from .scanner import IMAGE_EXT, Scanner, bounded, strm_target
@@ -69,16 +69,33 @@ class App:
 
     def settings(self):
         keys = ('public_url', 'proxy_url', 'playback_mode', 'rewrite_from', 'rewrite_to', 'scan_interval', 'api_key')
-        return {**{k: self.store.get(k) for k in keys}, 'roots': [str(r) for r in self.scanner.roots], 'version': __version__}
+        return {**{k: self.store.get(k) for k in keys},
+                'strm_token_origin': self.store.get('strm_token_origin', ''),
+                'strm_token_configured': bool(self.store.get('strm_token', '')),
+                'roots': [str(r) for r in self.scanner.roots], 'version': __version__}
 
     def save_settings(self, values):
-        allowed = {'public_url', 'proxy_url', 'playback_mode', 'rewrite_from', 'rewrite_to', 'scan_interval', 'roots'}
+        allowed = {'public_url', 'proxy_url', 'playback_mode', 'rewrite_from', 'rewrite_to', 'scan_interval', 'roots',
+                   'strm_token_origin', 'strm_token'}
         if set(values) - allowed:
             raise ValueError('包含不能修改的设置')
         for key in ('public_url', 'proxy_url', 'rewrite_from', 'rewrite_to'):
             if key in values:
                 values[key] = base_url(values[key], key != 'public_url')
         merged = {**self.settings(), **values}
+        if 'strm_token_origin' in values:
+            origin = base_url(values['strm_token_origin'], True)
+            if origin and urlsplit(origin).path:
+                raise ValueError('LitePan 地址只需协议、主机和端口，不能带路径')
+            values['strm_token_origin'] = origin
+        if 'strm_token' in values:
+            token = values['strm_token']
+            if not isinstance(token, str) or (token and not re.fullmatch(r'lpk_strm_[A-Za-z0-9_-]{16,192}', token)):
+                raise ValueError('请填写 LitePan 的 STRM 播放令牌')
+        token = values.get('strm_token', self.store.get('strm_token', ''))
+        origin = values.get('strm_token_origin', self.store.get('strm_token_origin', ''))
+        if token and not origin:
+            raise ValueError('替换令牌时需要填写对应的 LitePan 地址')
         if merged['playback_mode'] not in ('direct', 'proxy'):
             raise ValueError('无效的播放模式')
         if merged['playback_mode'] == 'proxy' and not merged['proxy_url']:
@@ -130,6 +147,18 @@ class App:
         old, new = self.store.get('rewrite_from'), self.store.get('rewrite_to')
         if old and (target == old or target.startswith(old + '/') or target.startswith(old + '?')):
             target = new + target[len(old):]
+        # Old STRM tokens can be replaced in memory without modifying read-only media.
+        token = self.store.get('strm_token', '')
+        origin = self.store.get('strm_token_origin', '')
+        parsed = urlsplit(target)
+        if token and origin and (parsed.scheme.lower(), parsed.netloc.lower()) == (
+                urlsplit(origin).scheme.lower(), urlsplit(origin).netloc.lower()):
+            match = re.fullmatch(r'(/api/strm/(?:play|path)/.+/t/)([^/]+)(/.*)?', parsed.path)
+            if match and match[2] != token:
+                if '/s/' in parsed.path:
+                    raise ValueError('此 STRM 带路径签名，不能单独替换令牌；请使用专用 LitePan Emby 反代入口')
+                path = match[1] + token + (match[3] or '')
+                target = urlunsplit(parsed._replace(path=path))
         return target
 
     def public_movie(self, movie):
@@ -269,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ('/', '/app.js', '/styles.css', '/catalog-controls.css', '/profiles.css', '/collections.css', '/collections.js', '/theme.js', '/browse-state.js', '/folder-browser.js', '/filter-picker.js', '/movie-detail.js', '/favicon.svg') and not post:
             file = WEB / ('index.html' if path == '/' else path[1:])
             return self.send(body=file.read_bytes(), content_type=mimetypes.guess_type(file)[0] or 'text/plain',
-                             headers={'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+                             headers={'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; media-src 'self' http: https:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
         if path.startswith('/api/'):
             return self.api(path, query, post)
 

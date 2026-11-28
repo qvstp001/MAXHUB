@@ -13,7 +13,7 @@
 - 演员与厂商资料页、演员收藏、自定义影片清单。
 - 本地海报、剧照、演员头像及按需缩略图缓存。
 - 多个 STRM 资源按影片归并，增量扫描与定时扫描。
-- LitePan 所需的 Emby 接口、签名 302 播放链接、PotPlayer、mpv 和 M3U。
+- LitePan 所需的 Emby 接口、签名 302 播放链接、网页原生播放、PotPlayer、mpv 和 M3U。
 
 网页无需密码，适合局域网使用。来源目录只读；不改写 NFO、不移动媒体，不下载、代理或转码视频。界面以桌面使用为主。
 
@@ -89,7 +89,7 @@ docker compose -f compose.ghcr.yaml up -d
 - [开发交接](docs/DEVELOPMENT.md)：本地开发、测试与 Docker 镜像发布。
 - [浏览接口](docs/API.md) · [验证记录](docs/validation.md) · [桌面交互说明](docs/desktop-ui-review.md)。
 
-当前已验证虚构媒体下的服务、Docker/Podman 容器和 1440/1100 像素桌面交互。真实 fnOS、LitePan、网盘取链及外部播放器仍需实机联调。
+当前已验证虚构媒体下的服务、Docker/Podman 容器和 1440/1100 像素桌面交互。已完成 fnOS/LitePan 现场有限字节的 302 与 Range 206 诊断；真实影片的浏览器解码和外部播放器应用内播放仍需实机验收。
 
 ## 开源与来源
 
