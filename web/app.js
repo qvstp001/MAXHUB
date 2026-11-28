@@ -34,6 +34,7 @@ let entityPending=false,entityController,pollTimer,browseVersion=0,queryVersion=
 const positions=new Map();
 const folderBrowser=new FolderBrowser({api,esc,icon,href:(root,path)=>folderLink(root,path),onRecursive:recursive=>changeBrowse({recursive})});
 const filterPicker=new FilterPicker({api,esc,icon,toast,apply:changes=>changeBrowse(changes)});
+const portraitControls=new PortraitControls({api,esc,icon,toast});
 const movieDetail=new MovieDetail({api,esc,icon,toast,copy,saveToList:movie=>collections.chooseMovieLists(movie),profileHref:MaxhubBrowse.profile,filterHref:(kind,name)=>filterHref(kind,name),folderHref:r=>MaxhubBrowse.href({...MaxhubBrowse.defaults(),view:'folders',root:r.root,folder:r.folder})});
 const collections=new CollectionManager({api,esc,icon,toast,restoreScroll,changed:()=>{
   if(state.view==='favorites')collections.renderPage($('#saved-results'),state.search);
@@ -224,6 +225,7 @@ async function renderEntity() {
       return `<button class="chip entity-refine" data-action="entity-filter" data-kind="${kind}" data-value="${esc(item.name)}" aria-pressed="${selected}">${item.thumb?`<img src="${esc(item.thumb)}" alt="" loading="lazy" decoding="async">`:''}<span>${esc(item.name)}</span><small>${item.count}</small></button>`;
     }).join('')}</div></div>`:'';
     target.innerHTML=`<nav class="entity-breadcrumbs" aria-label="资料页路径"><a href="#${actor?'actors':'fields'}">${actor?'全部演员':'厂商与标签'}</a><span>/</span><span aria-current="page">${esc(data.name)}</span></nav><section class="entity-card" aria-label="${actor?'演员':'厂商'}资料"><div class="entity-identity"><span class="entity-portrait ${actor?'':'company'}"><span>${actor?esc([...data.name][0]):icon('studio')}</span>${data.thumb?`<img src="${esc(data.thumb)}" alt="${esc(data.name)}" decoding="async">`:''}</span><div class="entity-name"><span class="entity-kind">${actor?'演员':'厂商'} · 本地 NFO</span><h1>${esc(data.name)}</h1><p>本地馆藏统计</p>${actor?`<button class="button actor-favorite" data-action="actor-favorite" data-name="${esc(data.name)}" aria-pressed="${!!data.favorite}">${icon('heart')} ${data.favorite?'已收藏演员':'收藏演员'}</button>`:''}</div><dl class="entity-stats"><div><dt>影片</dt><dd>${data.movie_count}</dd></div><div><dt>可播放影片</dt><dd>${data.available_count}</dd></div><div><dt>播放资源</dt><dd>${data.resource_count}</dd></div><div class="entity-years"><dt>发行年份</dt><dd>${esc(years)}</dd></div></dl></div>${data.missing_count?`<div class="entity-missing"><button data-action="entity-missing">${data.missing_count} 部影片资源不可用 ${icon('arrow')}</button></div>`:''}<div class="entity-associations">${actor?refinements('studio',data.related.studios,'按厂商筛选'):refinements('actor',data.related.actors,'按演员筛选')}${refinements('tag',data.related.tags,'常见标签')}</div></section>`;
+    if(actor)portraitControls.profile(target.querySelector('.entity-name'),data,()=>{if(version===browseVersion)renderEntity();});
     bindActions(target);target.querySelectorAll('img').forEach(img=>img.onerror=()=>{img.hidden=true;});
   } catch(error){if(error.name!=='AbortError'&&version===browseVersion&&target.isConnected){target.innerHTML=`<div class="entity-error"><p class="error" role="alert">${esc(error.message)}</p><button class="button" data-action="entity-retry">重试</button><a class="button" href="#${entity.kind==='actor'?'actors':'fields'}">返回索引</a></div>`;bindActions(target);}}
   finally{if(version===browseVersion){entityPending=false;restoreScroll();}}
@@ -232,6 +234,7 @@ function renderFacets() {
   const actors=state.view==='actors';
   $('#content').innerHTML=heading(actors?'PEOPLE IN YOUR COLLECTION':'EXPLORE YOUR LIBRARY',actors?'演员':'厂商与标签',actors?'从本地 NFO 中读取演员，按作品数量浏览。':'选择厂商或影片标签，查看对应影片。')+
     `<div class="tools"><label class="search">${icon('search')}<input id="facet-search" type="search" placeholder="${actors?'搜索演员':'搜索字段值'}" value="${esc(state.facetSearch)}" aria-label="搜索分类"></label>${actors?'':`<label class="sort-label">字段<select id="field-kind"><option value="studio">厂商</option><option value="tag">影片标签</option></select></label>`}</div><div id="facet-results" aria-live="polite"></div>`;
+  if(actors)portraitControls.batch($('#content .tools'),()=>{if(state.view==='actors'&&!MaxhubBrowse.entity(state))fetchFacets();});
   if(!actors) {$('#field-kind').value=state.field;$('#field-kind').onchange=e=>{state.field=e.target.value;state.facetPage=1;fetchFacets();};}
   $('#facet-search').oninput=e=>{state.facetSearch=e.target.value;state.facetPage=1;queryVersion++;clearTimeout(searchTimer);searchTimer=setTimeout(fetchFacets,220);};
   fetchFacets();
