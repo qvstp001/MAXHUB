@@ -106,6 +106,7 @@ node tests/desktop_collections.cjs
 node tests/desktop_sources.cjs
 node tests/desktop_playback.cjs
 node tests/desktop_extras.cjs
+node tests/desktop_detail_layout.cjs
 ```
 
 Linux/macOS 可用 `NODE_PATH="$PWD/.test-data/browser-tools/node_modules"`；未安装 Edge 时，通过本地 Playwright CLI `node .test-data/browser-tools/node_modules/playwright/cli.js install chromium` 安装测试浏览器，并清除 `PLAYWRIGHT_BROWSER_CHANNEL`。脚本仅使用 1440 × 1000、1100 × 800 桌面窗口，地址默认 `http://127.0.0.1:18099`，可用 `MAXHUB_TEST_URL` 指定。失败截图在 `artifacts/`，不用提交。
@@ -155,3 +156,5 @@ NAS 部署读 README。升级前停止容器并备份整个数据卷；固定版
 网页播放验收 `desktop_playback.cjs` 内嵌 FFmpeg 生成的蓝色静音 H.264/AAC 合成片段，并临时启动仅监听本机的 HTTP Range 服务；通过虚构 STRM 和两次 302 测试浏览器实际解码、拖动/暂停、无自动播放、错误提示、关闭与资源切换清理。不连接 NAS 或网盘。播放器只设置原生 `<video>` 的地址，不添加跨域属性，不依赖视频框架或 FFmpeg 运行依赖。
 
 头像和字幕分别位于 `maxhub/portraits.py`、`maxhub/subtitles.py`，共享有大小、时间和并发限制的 `remote.py`。文本字幕转换使用保留自归档 Peach 的 `texttracks.py`。无 httpx/BeautifulSoup/FFmpeg 运行依赖。`web/portraits.js` 与 `web/subtitles.js` 管理桌面控件及异步失效。`test_extras.py` 使用虚构提供商；`desktop_extras.cjs` 使用虚构网络响应和合成视频检查真实 WebVTT 字幕轨，不连接源站或 NAS。实际公网接口诊断与自动回归分开。来源约定见 [SOURCES.md](SOURCES.md)。
+
+详情布局专项 `desktop_detail_layout.cjs` 覆盖1440/1100明暗主题、长标题、空封面、不可用资源、首屏播放按钮和目录折叠。`desktop_fixture.py` 以Pillow生成几何图形封面和头像用于视觉验收，均为测试数据，未引入运行资产或新依赖。

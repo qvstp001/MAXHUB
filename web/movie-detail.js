@@ -51,21 +51,46 @@ globalThis.MovieDetail=class MovieDetail {
     this.art=m.cover?'cover':'poster';this.galleryShown=0;
     const remembered=this.resources.get(m.id);
     this.selected=m.resources.find(r=>r.id===remembered&&r.available)||m.resources.find(r=>r.available)||m.resources[0]||null;
-    this.dialog.innerHTML=this.toolbar()+`<div class="detail-shell"><section class="detail-media" aria-label="本地图片"><div class="detail-art-controls"><div class="layout-toggle"><button data-detail-action="art" data-art="cover" ${!m.cover?'disabled':''} class="${this.art==='cover'?'selected':''}">横幅</button><button data-detail-action="art" data-art="poster" ${!m.poster?'disabled':''} class="${this.art==='poster'?'selected':''}">海报</button></div><a id="detail-original" class="text-link" target="_blank" rel="noopener" ${m[this.art]?`href="${esc(m[this.art])}"`: 'hidden'}>查看原图 ${icon('external')}</a></div><a class="detail-art-main" data-art="${this.art}" ${m[this.art]?`href="${esc(m[this.art])}" target="_blank" rel="noopener"`:''} aria-label="查看影片原图"><span class="detail-art-placeholder">${icon('film')}<span>暂无本地封面</span></span>${m[this.art]?`<img id="detail-image" src="${esc(m[this.art])}" alt="${esc(m.title)}" decoding="async">`:''}</a>
-      ${m.samples.length?`<details class="detail-gallery"><summary>本地剧照 <span>${m.samples.length}</span></summary><div class="detail-thumbnails"></div><button class="button gallery-more" data-detail-action="more-photos" hidden>加载更多剧照</button></details>`:''}</section>
-      <section class="detail-summary"><div class="detail-heading"><div><span class="detail-eyebrow">${esc(m.code||'本地影片')}</span><h2 id="detail-title">${esc(m.title)}</h2>${m.original_title&&m.original_title!==m.title?`<p class="detail-original-title">${esc(m.original_title)}</p>`:''}</div></div>
-      <div class="detail-save-actions"><button class="button" data-detail-action="save-list">${icon('list')} 加入清单</button></div>
-      <dl class="detail-facts">${[[m.date||m.year,'发行日期'],[m.runtime?m.runtime+' 分钟':'','时长'],[m.score?Number(m.score).toFixed(1):'','NFO 评分']].map(([value,label])=>`<div><dt>${label}</dt><dd>${esc(value||'未记录')}</dd></div>`).join('')}</dl>
-      <div class="detail-relations">${m.studio?`<div><span>厂商</span>${this.link('studio',m.studio)}</div>`:''}${m.series?`<div><span>系列</span>${this.link('series',m.series)}</div>`:''}${m.director?`<div><span>导演</span><strong>${esc(m.director)}</strong></div>`:''}</div>
-      <section class="detail-playback" aria-label="资源与播放"><label>播放资源 <span>${m.resources.length} 个</span><select id="detail-resource" aria-label="选择播放资源" ${!m.available?'disabled':''}>${m.resources.map(r=>`<option value="${r.id}" ${this.selected?.id===r.id?'selected':''} ${!r.available?'disabled':''}>${esc(r.name)}${!r.available?' · 不可用':''}</option>`).join('')}</select></label><div class="detail-resource-location"></div><div class="detail-play-actions"><button class="button primary detail-play-main" data-detail-action="browser" ${!this.selected?.available?'disabled':''}>${icon('play')}<span>网页播放</span></button><div class="detail-external-players" aria-label="外部播放器"><button class="button" data-detail-action="potplayer" ${!this.selected?.available?'disabled':''}>PotPlayer ${icon('external')}</button><button class="button" data-detail-action="mpv" ${!this.selected?.available?'disabled':''}>mpv ${icon('external')}</button></div><div class="detail-link-actions"><button data-detail-action="copy" ${!this.selected?.available?'disabled':''}>复制播放链接</button><span aria-hidden="true">·</span><button data-detail-action="m3u" ${!this.selected?.available?'disabled':''}>下载 M3U</button></div></div><p class="detail-play-note">网页无法播放时，可使用外部播放器。</p><p class="detail-play-error error" role="alert" hidden></p></section>
-      ${m.actors.length?`<section class="detail-cast"><h3>出演演员 <span>${m.actors.length}</span></h3><div class="actor-chips">${m.actors.map(a=>this.link('actor',a.name,`<span class="mini-avatar">${a.thumb?`<img src="${esc(a.thumb)}?size=avatar" alt="" loading="lazy" decoding="async">`:esc([...a.name][0])}</span><span>${esc(a.name)}${a.role?`<small>${esc(a.role)}</small>`:''}</span>`,'actor-chip')).join('')}</div></section>`:''}
-      ${m.tags.length?`<section class="detail-tags"><h3>影片标签</h3><div class="chips">${m.tags.map(t=>this.link('tag',t)).join('')}</div></section>`:''}
-      ${m.plot?`<details class="detail-plot" open><summary>简介</summary><p>${esc(m.plot)}</p></details>`:''}</section></div>`;
-    this.dialog.querySelector('.detail-media').insertAdjacentHTML('afterbegin','<section id="detail-browser" class="detail-browser" aria-label="网页播放器" hidden><video controls playsinline preload="none" aria-label="影片播放"></video><p class="browser-status" role="status">点击「网页播放」后加载视频。</p></section>');
+    const disabled=!this.selected?.available?'disabled':'';
+    const gallery=m.samples.length?`<details class="detail-gallery"><summary>本地剧照 <span>${m.samples.length}</span></summary><div class="detail-thumbnails"></div><button class="button gallery-more" data-detail-action="more-photos" hidden>加载更多剧照</button></details>`:'';
+    this.dialog.innerHTML=this.toolbar()+`
+      <div class="detail-shell">
+        <main class="detail-main">
+          <div class="detail-heading">
+            <span class="detail-eyebrow">${esc(m.code||'本地影片')}</span>
+            <h2 id="detail-title">${esc(m.title)}</h2>
+            ${m.original_title&&m.original_title!==m.title?`<p class="detail-original-title">${esc(m.original_title)}</p>`:''}
+          </div>
+          <dl class="detail-facts">${[[m.date||m.year,'发行日期'],[m.runtime?m.runtime+' 分钟':'','时长'],[m.score?Number(m.score).toFixed(1):'','评分']].map(([value,label])=>`<div><dt>${label}</dt><dd>${esc(value||'未记录')}</dd></div>`).join('')}</dl>
+          <section class="detail-media" aria-label="封面与播放">
+            <section id="detail-browser" class="detail-browser" aria-label="网页播放器" hidden><video controls playsinline preload="none" aria-label="影片播放"></video><p class="browser-status" role="status">点击「网页播放」后加载视频。</p></section>
+            <a class="detail-art-main" data-art="${this.art}" ${m[this.art]?`href="${esc(m[this.art])}" target="_blank" rel="noopener"`:''} aria-label="查看影片原图"><span class="detail-art-placeholder">${icon('film')}<span>${m[this.art]?'正在读取封面…':'暂无本地封面'}</span></span>${m[this.art]?`<img id="detail-image" src="${esc(m[this.art])}" alt="${esc(m.title)}" decoding="async">`:''}</a>
+            <div class="detail-art-controls"><div class="layout-toggle"><button data-detail-action="art" data-art="cover" ${!m.cover?'disabled':''} class="${this.art==='cover'?'selected':''}">横幅</button><button data-detail-action="art" data-art="poster" ${!m.poster?'disabled':''} class="${this.art==='poster'?'selected':''}">海报</button></div><a id="detail-original" class="text-link" target="_blank" rel="noopener" ${m[this.art]?`href="${esc(m[this.art])}"`: 'hidden'}>查看原图 ${icon('external')}</a></div>
+          </section>
+          ${gallery}
+          <div class="detail-information">
+            ${m.actors.length?`<section class="detail-cast"><h3>出演演员 <span>${m.actors.length}</span></h3><div class="actor-chips">${m.actors.map(a=>this.link('actor',a.name,`<span class="mini-avatar">${a.thumb?`<img src="${esc(a.thumb)}${a.thumb.includes('?')?'&':'?'}size=avatar" alt="" loading="lazy" decoding="async">`:esc([...a.name][0])}</span><span>${esc(a.name)}${a.role?`<small>${esc(a.role)}</small>`:''}</span>`,'actor-chip')).join('')}</div></section>`:''}
+            ${m.plot?`<details class="detail-plot" open><summary>剧情简介</summary><p>${esc(m.plot)}</p></details>`:''}
+            ${m.tags.length?`<section class="detail-tags"><h3>影片标签</h3><div class="chips">${m.tags.map(t=>this.link('tag',t)).join('')}</div></section>`:''}
+          </div>
+        </main>
+        <aside class="detail-summary" aria-label="播放与影片资料">
+          <section class="detail-playback" aria-label="资源与播放">
+            <div class="detail-playback-heading"><h3>开始观看</h3><div class="detail-save-actions"><button class="button" data-detail-action="save-list">${icon('list')} 加入清单</button></div></div>
+            <label>播放资源 <span>${m.resources.length} 个版本</span><select id="detail-resource" aria-label="选择播放资源" ${!m.available?'disabled':''}>${m.resources.map(r=>`<option value="${r.id}" ${this.selected?.id===r.id?'selected':''} ${!r.available?'disabled':''}>${esc(r.name)}${!r.available?' · 不可用':''}</option>`).join('')}</select></label>
+            <div class="detail-play-actions"><button class="button primary detail-play-main" data-detail-action="browser" ${disabled}>${icon('play')}<span>网页播放</span></button><div class="detail-external-players" aria-label="外部播放器"><button class="button" data-detail-action="potplayer" ${disabled}>PotPlayer ${icon('external')}</button><button class="button" data-detail-action="mpv" ${disabled}>mpv ${icon('external')}</button></div><div class="detail-link-actions"><button data-detail-action="copy" ${disabled}>复制播放链接</button><span aria-hidden="true">·</span><button data-detail-action="m3u" ${disabled}>下载 M3U</button></div></div>
+            <p class="detail-play-error error" role="alert" hidden></p>
+            <details class="detail-source"><summary>资源位置</summary><div class="detail-resource-location"></div></details>
+          </section>
+          ${(m.studio||m.series||m.director)?`<section class="detail-relations"><h3>影片资料</h3>${m.studio?`<div><span>厂商</span>${this.link('studio',m.studio)}</div>`:''}${m.series?`<div><span>系列</span>${this.link('series',m.series)}</div>`:''}${m.director?`<div><span>导演</span><strong>${esc(m.director)}</strong></div>`:''}</section>`:''}
+          <p class="detail-play-note">网页无法播放时，可使用外部播放器。</p>
+        </aside>
+      </div>`;
     this.dialog.setAttribute('aria-label',m.title);
+    this.dialog.scrollTop=0;
     this.dialog.querySelector('#detail-resource').onchange=event=>this.selectResource(event.target.value);
     this.paintResource();this.mountSubtitles();this.imageFallbacks(this.dialog);
-    const gallery=this.dialog.querySelector('.detail-gallery');if(gallery)gallery.ontoggle=()=>{if(gallery.open&&!this.galleryShown)this.morePhotos();};
+    const galleryElement=this.dialog.querySelector('.detail-gallery');if(galleryElement)galleryElement.ontoggle=()=>{if(galleryElement.open&&!this.galleryShown)this.morePhotos();};
     this.dialog.querySelector('[aria-label="关闭详情"]').focus({preventScroll:true});
   }
   selectResource(id) {
@@ -148,7 +173,7 @@ globalThis.MovieDetail=class MovieDetail {
   showArt(kind) {
     if(!this.data?.[kind])return;this.art=kind;
     const image=this.dialog.querySelector('#detail-image'),frame=this.dialog.querySelector('.detail-art-main');frame.dataset.art=kind;frame.href=this.data[kind];
-    if(image){image.hidden=false;image.src=this.data[kind];}this.dialog.querySelector('#detail-original').href=this.data[kind];
+    if(image){frame.classList.remove('is-loaded');image.hidden=false;image.src=this.data[kind];}this.dialog.querySelector('#detail-original').href=this.data[kind];
     this.dialog.querySelectorAll('[data-detail-action="art"]').forEach(b=>b.classList.toggle('selected',b.dataset.art===kind));
   }
   morePhotos() {
@@ -162,5 +187,16 @@ globalThis.MovieDetail=class MovieDetail {
     this.photo.innerHTML=`<div class="photo-toolbar"><span>剧照 ${index+1} / ${this.data.samples.length}</span><a href="${esc(this.data.samples[index])}" target="_blank" rel="noopener">查看原图</a><button class="icon-button" data-photo-action="close" aria-label="关闭图片">${icon('close')}</button></div><div class="photo-stage"><button class="icon-button" data-photo-action="previous" aria-label="上一张图片" ${index===0?'disabled':''}>${icon('left')}</button><div class="photo-image"><span hidden>图片不可用</span><img src="${esc(this.data.samples[index])}" alt="剧照 ${index+1}" decoding="async"></div><button class="icon-button" data-photo-action="next" aria-label="下一张图片" ${index===this.data.samples.length-1?'disabled':''}>${icon('arrow')}</button></div>`;
     this.imageFallbacks(this.photo);if(!this.photo.open)this.photo.showModal();
   }
-  imageFallbacks(root){root.querySelectorAll('img').forEach(image=>{image.onerror=()=>{image.hidden=true;const message=image.closest('.photo-image')?.querySelector('span');if(message)message.hidden=false;};});}
+  imageFallbacks(root){
+    root.querySelectorAll('img').forEach(image=>{
+      const frame=image.closest('.detail-art-main');
+      image.onload=()=>frame?.classList.add('is-loaded');
+      if(image.complete&&image.naturalWidth)frame?.classList.add('is-loaded');
+      image.onerror=()=>{
+        image.hidden=true;frame?.classList.remove('is-loaded');
+        const placeholder=frame?.querySelector('.detail-art-placeholder span');if(placeholder)placeholder.textContent='封面暂不可用';
+        const message=image.closest('.photo-image')?.querySelector('span');if(message)message.hidden=false;
+      };
+    });
+  }
 };
