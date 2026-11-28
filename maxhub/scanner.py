@@ -231,7 +231,9 @@ class Scanner:
 
     def error(self, path, error):
         if len(self.status['errors']) < 200:
-            self.status['errors'].append({'path': str(path), 'message': str(error)})
+            message = ('无权读取媒体目录或文件，请检查容器运行用户的读取和目录遍历权限。'
+                       if isinstance(error, PermissionError) else str(error))
+            self.status['errors'].append({'path': str(path), 'message': message})
 
     def mark_seen(self, generation, identities):
         if identities:

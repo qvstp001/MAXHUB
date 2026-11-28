@@ -31,7 +31,7 @@ def prepare(directory):
     print('Prepared fictional SMOKE-001 media:', Path(directory).resolve())
 
 
-def check(base, expect_persisted=False):
+def check(base, expect_persisted=False, expect_empty=False):
     server = urlsplit(base)
     if server.scheme not in ('http', 'https') or not server.hostname:
         raise ValueError('Expected an HTTP(S) URL')
@@ -73,6 +73,14 @@ def check(base, expect_persisted=False):
         require(request(path)[0] == 200, path + ' served from image')
     require(request('/api/movies')[0] == 200, 'LAN library opens without login')
     require(request('/api/settings')[0] == 200, 'settings available without password')
+    if expect_empty:
+        require(request('/api/settings')[2]['roots'] == [], 'fresh image has no media sources')
+        require(request('/api/movies')[2]['total'] == 0, 'fresh image has no imported movies')
+        scan = request('/api/scan')[2]
+        require(not scan['running'] and not scan['errors'] and scan['finished'] is None, 'fresh image does not scan a default path')
+        require(request('/api/settings', {'roots': []})[0] == 200, 'empty sources can be saved')
+        print('All empty-library container checks passed.', flush=True)
+        return
     status, _, scan = request('/api/scan', {})
     require(status == 202, 'manual scan accepted')
     while scan['running']:
@@ -133,8 +141,9 @@ def main():
     checks = commands.add_parser('check')
     checks.add_argument('url')
     checks.add_argument('--expect-persisted', action='store_true')
+    checks.add_argument('--expect-empty', action='store_true')
     args = parser.parse_args()
-    prepare(args.directory) if args.command == 'prepare' else check(args.url, args.expect_persisted)
+    prepare(args.directory) if args.command == 'prepare' else check(args.url, args.expect_persisted, args.expect_empty)
 
 
 if __name__ == '__main__':

@@ -253,13 +253,25 @@ async function fetchFacets() {
 function openDetail(id){return movieDetail.open(id,state.movies.map(m=>m.id));}
 function renderSettings() {
   const s = state.settings;
-  $('#content').innerHTML = heading('MAKE IT YOURS', '设置', '管理媒体来源、扫描任务与播放连接。') + `<div class="settings-grid"><form id="settings-form" class="settings-card"><h2>${icon('play')} 播放连接</h2><p class="muted">播放器安装在打开网页的设备上。请使用该设备可访问的局域网或公网地址。</p><label>播放方式<select name="playback_mode"><option value="proxy" ${s.playback_mode==='proxy'?'selected':''}>302 反代入口</option><option value="direct" ${s.playback_mode==='direct'?'selected':''}>STRM 地址直连（302 跳转）</option></select></label><label>MAXHUB 访问地址<input name="public_url" type="url" value="${esc(s.public_url)}" required placeholder="http://192.168.1.10:8096"></label><label>反代播放入口<input name="proxy_url" type="url" value="${esc(s.proxy_url)}" placeholder="https://proxy.example:10443/media"><small>填写客户端可访问的完整地址，端口和路径前缀按实际部署配置。</small></label><label>自动扫描间隔（秒）<input name="scan_interval" type="number" min="0" max="604800" value="${s.scan_interval}" required><small>默认 1800 秒；设为 0 关闭定时扫描。启动时始终扫描一次。</small></label><details><summary>STRM 地址替换（可选）</summary><p class="muted">STRM 内使用 127.0.0.1 或容器内部地址时，可替换成播放器可访问的地址。只替换完整地址前缀，保留路径、参数与签名。</p><label>原地址前缀<input name="rewrite_from" type="url" value="${esc(s.rewrite_from)}" placeholder="http://internal-service:8080"></label><label>替换为<input name="rewrite_to" type="url" value="${esc(s.rewrite_to)}" placeholder="https://stream.example"></label></details><button class="button primary" type="submit">保存设置 ${icon('check')}</button></form>
-    <div><section class="settings-card"><h2>${icon('film')} 媒体来源</h2><p class="muted">从部署配置读取。请在 Docker 中将 STRM 和元数据目录挂载为只读。</p>${s.roots.map(r=>`<div class="root-row"><span>${icon('film')}<code>${esc(r)}</code></span><b>只读来源</b></div>`).join('')}<p class="muted">支持同名 NFO、movie.nfo、poster、fanart、.actors 和 extrafanart 等常见目录布局。</p><button class="button" data-action="scan">${icon('scan')} 增量扫描</button> <button class="button" data-action="rescan">重读全部资料</button><div id="scan-status"></div></section>
+  $('#content').innerHTML = heading('MAKE IT YOURS', '设置', '管理媒体来源、扫描任务与播放连接。') + `<div class="settings-grid"><form id="settings-form" class="settings-card"><h2>${icon('play')} 播放连接</h2><p class="muted">播放器安装在打开网页的设备上。请使用该设备可访问的局域网或公网地址。</p><label>播放方式<select name="playback_mode"><option value="proxy" ${s.playback_mode==='proxy'?'selected':''}>302 反代入口</option><option value="direct" ${s.playback_mode==='direct'?'selected':''}>STRM 地址直连（302 跳转）</option></select></label><label>MAXHUB 访问地址<input name="public_url" type="url" value="${esc(s.public_url)}" required placeholder="http://192.168.1.10:8099"></label><label>反代播放入口<input name="proxy_url" type="url" value="${esc(s.proxy_url)}" placeholder="https://proxy.example:10443/media"><small>填写客户端可访问的完整地址，端口和路径前缀按实际部署配置。</small></label><label>自动扫描间隔（秒）<input name="scan_interval" type="number" min="0" max="604800" value="${s.scan_interval}" required><small>默认 1800 秒；设为 0 关闭定时扫描。配置媒体来源后，启动时扫描一次。</small></label><details><summary>STRM 地址替换（可选）</summary><p class="muted">STRM 内使用 127.0.0.1 或容器内部地址时，可替换成播放器可访问的地址。只替换完整地址前缀，保留路径、参数与签名。</p><label>原地址前缀<input name="rewrite_from" type="url" value="${esc(s.rewrite_from)}" placeholder="http://internal-service:8080"></label><label>替换为<input name="rewrite_to" type="url" value="${esc(s.rewrite_to)}" placeholder="https://stream.example"></label></details><button class="button primary" type="submit">保存设置 ${icon('check')}</button></form>
+    <div><section class="settings-card"><h2>${icon('film')} 媒体来源</h2><p class="muted">请先在 Docker 中只读挂载媒体目录，再填写容器内的目录路径。</p><form id="sources-form"><label>媒体目录（每行一个）<textarea name="roots" rows="4" placeholder="/movies&#10;/tv">${esc(s.roots.join('\n'))}</textarea></label><p id="sources-empty" class="muted" ${s.roots.length?'hidden':''}>尚未添加媒体来源。</p><p class="muted">留空可移除全部来源。支持 STRM、配套 NFO、图片和演员头像。</p><button class="button primary" type="submit">保存媒体来源</button><p id="sources-feedback" role="status" aria-live="polite"></p></form><button class="button" data-action="scan">${icon('scan')} 增量扫描</button> <button class="button" data-action="rescan">重读全部资料</button><div id="scan-status"></div></section>
     <section class="settings-card"><h2>LitePan 对接</h2><p class="muted">在 LitePan 的「增强工具 → Emby 反代」中配置本服务。STRM 需由当前 LitePan 生成，包含可识别的播放地址。</p><ol class="connect-steps"><li>将 LitePan 的 Emby 地址设置为 MAXHUB 的可达地址，例如 <code>${esc(s.public_url)}</code>。</li><li>填写下方 API Key 并测试连接。LitePan 与本服务在同一 Docker 网络时，可用容器名连接上游。</li><li>启用反代，把 LitePan 显示的反代入口填入左侧「反代播放入口」。此地址需能从播放设备访问。</li></ol><div class="key-row"><input id="api-key" type="password" readonly value="${esc(s.api_key)}" aria-label="媒体服务 API Key"><button type="button" class="button" data-action="copy-key">复制</button></div><small class="muted">API Key 供兼容的反代工具读取播放信息，请妥善保存。使用详情页的播放器按钮即可播放。</small></section></div></div>`;
   $('#settings-form').onsubmit = async event => {
     event.preventDefault(); const button = $('button[type=submit]',event.target); button.disabled = true;
     try { const values = Object.fromEntries(new FormData(event.target)); values.scan_interval = Number(values.scan_interval); state.settings = await api('/api/settings', values); toast('设置已保存'); }
     catch(error) { toast(error.message); } finally { button.disabled = false; }
+  };
+  $('#sources-form').onsubmit = async event => {
+    event.preventDefault(); const button = $('button[type=submit]',event.target); button.disabled = true;
+    const feedback = $('#sources-feedback'); feedback.textContent = ''; feedback.classList.remove('error');
+    try {
+      const roots = new FormData(event.target).get('roots').split(/\r?\n/).map(path=>path.trim()).filter(Boolean);
+      state.settings = await api('/api/settings', {roots});
+      $('textarea',event.target).value = state.settings.roots.join('\n');
+      $('#sources-empty').hidden = state.settings.roots.length > 0;
+      state.scan = await api('/api/scan'); updateScan(); feedback.textContent = '媒体来源已保存';
+    } catch(error) { feedback.textContent = error.message; feedback.classList.add('error'); }
+    finally { button.disabled = false; }
   };
 }
 function updateScan() {
@@ -273,7 +285,7 @@ async function poll() {
   clearTimeout(pollTimer);
   try {
     const previous = state.scan; state.scan = await api('/api/scan'); updateScan();
-    if (!state.scan.running && (previous.running || state.scan.finished!==previous.finished)) { folderBrowser.invalidate();await refreshStats();render(); if(previous.running) toast(`扫描完成 · ${state.scan.processed} 个 STRM${state.scan.errors.length?'，有异常，请在设置中查看':''}`); }
+    if (!state.scan.running && (previous.running || state.scan.finished!==previous.finished)) { folderBrowser.invalidate();await refreshStats();if(state.view!=='settings')render(); if(previous.running) toast(`扫描完成 · ${state.scan.processed} 个 STRM${state.scan.errors.length?'，有异常，请在设置中查看':''}`); }
     pollTimer = setTimeout(poll, state.scan.running ? 1500 : 10000);
   } catch(error) { if($('#content')) { toast(error.message); pollTimer = setTimeout(poll,10000); } }
 }

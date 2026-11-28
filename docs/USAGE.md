@@ -33,7 +33,7 @@ MAXHUB 页面 → 此设备的外部播放器 → LitePan Emby 反代入口
 
 在 LitePan 的「增强工具 → Emby 反代」中：
 
-1. Emby 地址填写 LitePan 可访问的 MAXHUB 地址，例如 `http://NAS-IP:8096`。如果两个容器在同一 Docker 网络，也可使用 `http://maxhub:8096`。
+1. Emby 地址填写 LitePan 可访问的 MAXHUB 地址，例如 `http://NAS-IP:8099`。如果两个容器在同一 Docker 网络，也可使用 `http://maxhub:8099`。
 2. API Key 从 MAXHUB「设置 → LitePan 对接」复制，测试连接并启用反代。此 Key 用于 LitePan 的服务对接，网页无需输入。
 3. 将 LitePan 显示的反代入口保存到 MAXHUB 的播放设置，选择「302 反代入口」。这个入口需要能被实际播放设备访问。
 
@@ -44,6 +44,10 @@ LitePan 的反代实现识别自己的 STRM 路径，须使用其可识别的生
 参考：[LitePan 配置说明](https://www.litepan.top/guide/tools/enhanced.html)、[LitePan 反代实现](https://github.com/Ponphil/LitePan/blob/main/internal/embyproxy/service.go)。
 
 ## 媒体目录
+
+新库默认没有媒体来源，不扫描预设目录。在 Docker 中将宿主机媒体目录只读挂载到容器内，再进入「设置 → 媒体来源」填写该容器内路径，每行一个。可添加、修改或清空，保存后重启仍生效；需要立即入库时点击「增量扫描」。移除来源不删除原始媒体、索引或收藏记录。
+
+保存时检查目录是否存在、可读取和可遍历。出现权限不足提示时，检查挂载的宿主机目录权限与容器运行用户；默认用户为 `10001:10001`。只读挂载用于防止写媒体，目录读取权限仍由 NAS 管理。不要为解决读取问题把媒体改成可写挂载。
 
 ```text
 strm/

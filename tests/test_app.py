@@ -142,6 +142,26 @@ class AppTest(unittest.TestCase):
         links = self.request(f'/api/movies/{self.movie()["id"]}/play', {})[2]
         self.assertTrue(links['url'].startswith('http://192.168.1.10:8096'))
 
+    def test_media_sources_are_editable_without_resetting_movies_or_keys(self):
+        movie = self.movie()
+        key = self.app.store.get('api_key')
+        self.app.store.state(movie['id'], {'favorite': True})
+        self.assertEqual(self.request('/api/settings', {'roots': []})[0], 200)
+        self.assertEqual(self.request('/api/settings')[2]['roots'], [])
+        self.assertTrue(self.app.store.movie(movie['id'])['favorite'])
+        self.assertEqual(self.app.store.get('api_key'), key)
+        self.assertEqual(self.request('/api/settings', {'roots': [str(self.root)]})[0], 200)
+        self.assertEqual(self.request('/api/settings')[2]['roots'], [str(self.root)])
+
+    def test_permission_failure_does_not_mark_existing_media_missing(self):
+        def denied(root, **kwargs):
+            kwargs['onerror'](PermissionError(13, 'Permission denied', str(root)))
+            return iter(())
+        with patch('maxhub.scanner.os.walk', side_effect=denied):
+            self.scan()
+        self.assertTrue(self.movie()['available'])
+        self.assertIn('读取和目录遍历权限', self.app.scanner.status['errors'][0]['message'])
+
     def test_missing_and_corrupt_files_preserve_user_state(self):
         movie = self.movie()
         self.app.store.state(movie['id'], {'favorite': True, 'watched': True, 'rating': 5})
