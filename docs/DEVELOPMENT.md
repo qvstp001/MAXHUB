@@ -8,7 +8,7 @@
 
 媒体从演员、厂商、影片标签和文件夹交叉浏览；界面参考 Peach 的桌面交互，控制依赖与页面请求规模。当前只验证桌面端，后续独立做 App，网页接口应可复用。
 
-目前组合筛选、目录树、演员/厂商资料页和影片详情已经完成。未接入用户真实 NAS、LitePan 或网盘，不要把模拟接口检查当作实机播放成功。
+目前组合筛选、目录树、演员/厂商资料页和影片详情已经完成。已完成 NAS/LitePan 的有限读取诊断；真实影片的浏览器解码和外部播放器应用内播放仍未验收，不要把模拟接口检查或 Range 成功当作应用内播放成功。
 
 0.3.0 新增演员收藏与自定义影片清单：演员资料页收藏、收藏总览、清单新建/改名/删除、详情页加入/移除和创建并加入。侧边栏只提供「收藏」入口，不展开演员或清单；文件夹从媒体库筛选条进入。收藏资料保存于同一 SQLite 数据卷，独立于可重建索引；清单影片查询仍通过 catalog 分页与组合筛选。收藏页演员卡片不提供取消按钮，需进入演员资料页切换收藏。
 
@@ -104,6 +104,7 @@ node tests/desktop_browse.cjs
 node tests/desktop_profiles.cjs
 node tests/desktop_collections.cjs
 node tests/desktop_sources.cjs
+node tests/desktop_playback.cjs
 ```
 
 Linux/macOS 可用 `NODE_PATH="$PWD/.test-data/browser-tools/node_modules"`；未安装 Edge 时，通过本地 Playwright CLI `node .test-data/browser-tools/node_modules/playwright/cli.js install chromium` 安装测试浏览器，并清除 `PLAYWRIGHT_BROWSER_CHANNEL`。脚本仅使用 1440 × 1000、1100 × 800 桌面窗口，地址默认 `http://127.0.0.1:18099`，可用 `MAXHUB_TEST_URL` 指定。失败截图在 `artifacts/`，不用提交。
@@ -149,3 +150,5 @@ NAS 部署读 README。升级前停止容器并备份整个数据卷；固定版
 5. App 阶段再确定平台与界面框架，复用已有分页、资料、目录、图片及播放接口。
 
 本机目录、测试端口和旧聊天均不是项目依赖。接手时先检查 `git status`、当前分支、最近提交、Actions 与上述测试，再开始修改。
+
+网页播放验收 `desktop_playback.cjs` 内嵌 FFmpeg 生成的蓝色静音 H.264/AAC 合成片段，并临时启动仅监听本机的 HTTP Range 服务；通过虚构 STRM 和两次 302 测试浏览器实际解码、拖动/暂停、无自动播放、错误提示、关闭与资源切换清理。不连接 NAS 或网盘。播放器只设置原生 `<video>` 的地址，不添加跨域属性，不依赖视频框架或 FFmpeg 运行依赖。

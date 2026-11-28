@@ -3,7 +3,7 @@ globalThis.MovieDetail=class MovieDetail {
   constructor(options) {
     this.options=options;this.dialog=document.querySelector('#detail');this.photo=document.querySelector('#lightbox');
     this.version=0;this.playVersion=0;this.resources=new Map();this.queue=[];this.player='potplayer';
-    try{const choice=localStorage.getItem('maxhub.player');if(['potplayer','mpv','link'].includes(choice))this.player=choice;}catch{}
+    try{const choice=localStorage.getItem('maxhub.player');if(['browser','potplayer','mpv','link'].includes(choice))this.player=choice;}catch{}
     this.dialog.onclick=event=>{
       if(event.target===this.dialog){this.close();return;}
       const button=event.target.closest('[data-detail-action]');if(button)this.action(button);
@@ -17,18 +17,19 @@ globalThis.MovieDetail=class MovieDetail {
     this.photo.addEventListener('close',()=>{this.photo.innerHTML='';});
     document.addEventListener('keydown',event=>{
       if(document.querySelector('#collection-dialog')?.open)return;
-      if(event.altKey||event.ctrlKey||event.metaKey||event.isComposing||/INPUT|TEXTAREA|SELECT/.test(event.target.tagName))return;
+      if(event.altKey||event.ctrlKey||event.metaKey||event.isComposing||/INPUT|TEXTAREA|SELECT|VIDEO/.test(event.target.tagName))return;
       if(this.photo.open&&['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();this.showPhoto(this.photoIndex+(event.key==='ArrowRight'?1:-1));}
       else if(this.dialog.open&&['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();this.move(event.key==='ArrowRight'?1:-1);}
     });
   }
-  cancel(){this.version++;this.playVersion++;this.controller?.abort();this.playController?.abort();this.data=null;this.links=null;if(this.photo.open)this.photo.close();}
+  cancel(){this.stopVideo();this.version++;this.playVersion++;this.controller?.abort();this.playController?.abort();this.data=null;this.links=null;if(this.photo.open)this.photo.close();}
   close(){this.cancel();this.dialog.close();}
   toolbar() {
     const {esc,icon}=this.options,index=this.queue.indexOf(this.id);
     return `<header class="detail-toolbar"><span class="detail-toolbar-label">${esc(this.data?.code||'影片详情')}</span><div class="detail-page-controls"><button class="icon-button" data-detail-action="previous" aria-label="上一部影片" ${index<=0?'disabled':''}>${icon('left')}</button><span>${index>=0?'本页 '+(index+1)+' / '+this.queue.length:''}</span><button class="icon-button" data-detail-action="next" aria-label="下一部影片" ${index<0||index>=this.queue.length-1?'disabled':''}>${icon('arrow')}</button></div><button class="icon-button" data-detail-action="close" aria-label="关闭详情">${icon('close')}</button></header>`;
   }
   async open(id,queue) {
+    this.stopVideo();
     this.controller?.abort();this.playController?.abort();if(this.photo.open)this.photo.close();
     const version=++this.version;this.playVersion++;this.id=id;this.data=null;this.links=null;
     if(queue)this.queue=[...new Set(queue)];if(!this.queue.includes(id))this.queue=[id];
@@ -61,6 +62,7 @@ globalThis.MovieDetail=class MovieDetail {
       ${m.actors.length?`<section class="detail-cast"><h3>出演演员 <span>${m.actors.length}</span></h3><div class="actor-chips">${m.actors.map(a=>this.link('actor',a.name,`<span class="mini-avatar">${a.thumb?`<img src="${esc(a.thumb)}?size=avatar" alt="" loading="lazy" decoding="async">`:esc([...a.name][0])}</span><span>${esc(a.name)}${a.role?`<small>${esc(a.role)}</small>`:''}</span>`,'actor-chip')).join('')}</div></section>`:''}
       ${m.tags.length?`<section class="detail-tags"><h3>影片标签</h3><div class="chips">${m.tags.map(t=>this.link('tag',t)).join('')}</div></section>`:''}
       ${m.plot?`<details class="detail-plot" open><summary>简介</summary><p>${esc(m.plot)}</p></details>`:''}</section></div>`;
+    this.dialog.querySelector('.detail-media').insertAdjacentHTML('afterbegin','<section id="detail-browser" class="detail-browser" aria-label="网页播放器" hidden><video controls playsinline preload="none" aria-label="影片播放"></video><p class="browser-status" role="status">点击「开始网页播放」后加载视频。</p></section>');
     this.dialog.setAttribute('aria-label',m.title);
     this.dialog.querySelector('#detail-resource').onchange=event=>this.selectResource(event.target.value);
     this.paintResource();this.imageFallbacks(this.dialog);
@@ -69,6 +71,7 @@ globalThis.MovieDetail=class MovieDetail {
   }
   selectResource(id) {
     const resource=this.data.resources.find(r=>r.id===id&&r.available);if(!resource)return;
+    this.stopVideo();this.dialog.querySelector('#detail-browser').hidden=true;
     this.selected=resource;this.resources.set(this.id,id);if(this.resources.size>100)this.resources.delete(this.resources.keys().next().value);
     this.playVersion++;this.playController?.abort();this.links=null;
     this.dialog.querySelector('#play-panel').hidden=true;this.dialog.querySelector('#play-panel').innerHTML='';
@@ -81,7 +84,7 @@ globalThis.MovieDetail=class MovieDetail {
   async prepare() {
     const resource=this.selected;if(!resource?.available)return;
     const version=++this.playVersion,id=this.id,button=this.dialog.querySelector('.detail-prepare'),errorBox=this.dialog.querySelector('.detail-play-error');
-    button.disabled=true;errorBox.hidden=true;this.playController?.abort();this.playController=new AbortController();
+    this.stopVideo();button.disabled=true;errorBox.hidden=true;this.playController?.abort();this.playController=new AbortController();
     try {
       const links=await this.options.api(`/api/movies/${encodeURIComponent(id)}/play`,{resource_id:resource.id},this.playController.signal);
       if(version!==this.playVersion||id!==this.id||resource.id!==this.selected?.id||!this.dialog.open)return;
@@ -91,15 +94,34 @@ globalThis.MovieDetail=class MovieDetail {
   }
   paintPlayer() {
     const panel=this.dialog.querySelector('#play-panel'),{esc}=this.options;panel.hidden=false;
-    panel.innerHTML=`<label>此设备的播放器<select id="detail-player" aria-label="此设备的播放器"><option value="potplayer">PotPlayer · Windows</option><option value="mpv">mpv · Android</option><option value="link">复制链接 / M3U</option></select></label><div class="player-links"><a class="button primary" id="detail-player-open"></a><button class="button" data-detail-action="copy">复制播放链接</button><button class="button" data-detail-action="m3u">下载 M3U</button></div><p>地址：<code>${esc(new URL(this.links.url).origin)}</code> · 链接有效期 ${Math.round(this.links.expires_in/3600)} 小时</p><p>播放器选择保存在此设备，每次播放会生成新的链接。</p>`;
+    panel.innerHTML=`<label>此设备的播放器<select id="detail-player" aria-label="此设备的播放器"><option value="browser">网页播放</option><option value="potplayer">PotPlayer · Windows</option><option value="mpv">mpv · Android</option><option value="link">复制链接 / M3U</option></select></label><div class="player-links"><a class="button primary" id="detail-player-open"></a><button class="button" data-detail-action="copy">复制播放链接</button><button class="button" data-detail-action="m3u">下载 M3U</button></div><p>地址：<code>${esc(new URL(this.links.url).origin)}</code> · 链接有效期 ${Math.round(this.links.expires_in/3600)} 小时</p><p>网页播放使用浏览器原生解码，不支持的格式或音轨可改用 PotPlayer。选择保存在此设备，不会自动播放。</p>`;
     const select=panel.querySelector('select');select.value=this.player;
     select.onchange=()=>{this.player=select.value;try{localStorage.setItem('maxhub.player',this.player);}catch{}this.paintPlayerLink();};
     this.paintPlayerLink();
   }
   paintPlayerLink() {
+    this.stopVideo();this.dialog.querySelector('#detail-browser').hidden=this.player!=='browser';
     const link=this.dialog.querySelector('#detail-player-open');link.hidden=this.player==='link';
-    link.href=this.player==='mpv'?this.links.mpv:this.links.potplayer;link.textContent=this.player==='mpv'?'用 mpv 打开':'用 PotPlayer 打开';
-    link.onclick=event=>{if(!this.validLinks())event.preventDefault();};
+    link.href=this.player==='browser'?this.links.url:this.player==='mpv'?this.links.mpv:this.links.potplayer;
+    link.textContent=this.player==='browser'?'开始网页播放':this.player==='mpv'?'用 mpv 打开':'用 PotPlayer 打开';
+    link.onclick=event=>{if(this.player==='browser'){event.preventDefault();if(this.validLinks())this.playVideo();}else if(!this.validLinks())event.preventDefault();};
+  }
+  stopVideo() {
+    this.videoVersion=(this.videoVersion||0)+1;
+    const video=this.dialog.querySelector('#detail-browser video');if(!video)return;
+    video.onloadedmetadata=video.onerror=null;video.pause();
+    if(video.hasAttribute('src')){video.removeAttribute('src');video.load();}
+    this.dialog.querySelector('.browser-status').textContent='点击「开始网页播放」后加载视频。';
+  }
+  playVideo() {
+    const video=this.dialog.querySelector('#detail-browser video'),status=this.dialog.querySelector('.browser-status');
+    const version=this.playVersion,videoVersion=this.videoVersion,id=this.id,resource=this.selected?.id;
+    const current=()=>videoVersion===this.videoVersion&&version===this.playVersion&&id===this.id&&resource===this.selected?.id&&this.dialog.open&&this.player==='browser';
+    const failed=()=>{if(!current())return;status.textContent=video.error?.code===2?'视频连接失败，请检查播放入口、STRM 令牌或网络，也可改用 PotPlayer。':'浏览器无法解码或读取此视频，请改用 PotPlayer；本应用不转码。';};
+    video.onerror=failed;video.onloadedmetadata=()=>{if(current())status.textContent='可使用视频控制条暂停、拖动进度和全屏。';};
+    status.textContent='正在连接视频…';video.src=this.links.url;
+    video.play().catch(error=>{if(current()&&error.name!=='AbortError'){if(video.error)failed();else status.textContent='浏览器未开始播放，请点击视频控制条的播放按钮。';}});
+    video.scrollIntoView({block:'nearest'});
   }
   validLinks(){if(this.links&&Date.now()<this.expires)return true;this.options.toast('播放链接已过期，请重新生成');return false;}
   action(button) {
