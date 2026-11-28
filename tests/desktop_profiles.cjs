@@ -48,40 +48,45 @@ const assert=require('node:assert/strict');
     await page.keyboard.press('ArrowLeft');assert.match(await page.locator('.photo-toolbar').innerText(),/剧照 1 \/ 2/);
     await page.keyboard.press('Escape');await page.locator('#lightbox[open]').waitFor({state:'hidden'});await detail('DESK-000');
 
+    await page.evaluate(()=>{
+      window.copied='';window.externalLinks=[];movieDetail.options.copy=async url=>{window.copied=url;};
+      const original=HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click=function(){if(/^(potplayer:|intent:)/.test(this.href)){window.externalLinks.push(this.href);return;}return original.call(this);};
+    });
     const initial=await page.locator('#detail-resource').inputValue();
-    await page.getByRole('button',{name:'选择播放器',exact:true}).click();await page.locator('.player-links').waitFor();
-    const signed=await page.locator('#detail-player-open').getAttribute('href');
-    assert.match(decodeURIComponent(signed),new RegExp('MediaSourceId='+initial));
-    await page.locator('#detail-player').selectOption('link');
-    assert.equal(await page.locator('#detail-player-open').isVisible(),false);
-    assert.equal(await page.evaluate(()=>localStorage.getItem('maxhub.player')),'link');
+    assert.equal(await page.locator('#detail-player').count(),0);
+    assert(await page.getByRole('button',{name:'网页播放',exact:true}).isVisible());
+    assert(await page.getByRole('button',{name:'PotPlayer',exact:true}).isVisible());
+    assert(await page.getByRole('button',{name:'mpv',exact:true}).isVisible());
+    await page.getByRole('button',{name:'复制播放链接',exact:true}).click();
+    await page.waitForFunction(id=>window.copied.includes('MediaSourceId='+id),initial);
     const second=await page.locator('#detail-resource option').nth(1).getAttribute('value');
-    await page.locator('#detail-resource').selectOption(second);assert.equal(await page.locator('#play-panel').isVisible(),false);
-    await page.getByRole('button',{name:'选择播放器',exact:true}).click();await page.locator('.player-links').waitFor();
-    await page.locator('#detail-player').selectOption('potplayer');
-    assert.match(decodeURIComponent(await page.locator('#detail-player-open').getAttribute('href')),new RegExp('MediaSourceId='+second));
+    await page.locator('#detail-resource').selectOption(second);
+    await page.getByRole('button',{name:'PotPlayer',exact:true}).click();
+    await page.waitForFunction(id=>window.externalLinks.some(url=>url.includes('MediaSourceId='+id)),second);
+    assert.equal(await page.locator('video').getAttribute('src'),null);
     await page.getByRole('button',{name:'关闭详情',exact:true}).click();await open('DESK-000');
     assert.equal(await page.locator('#detail-resource').inputValue(),second);
-    await page.getByRole('button',{name:'选择播放器',exact:true}).click();await page.locator('.player-links').waitFor();
-    assert.equal(await page.locator('#detail-player').inputValue(),'potplayer');
+    assert(await page.getByRole('button',{name:'网页播放',exact:true}).isVisible());
     await page.getByRole('button',{name:'关闭详情',exact:true}).click();
 
-    // 资源切换时使旧的异步播放请求失效。
+    // Resource changes invalidate a pending one-click playback request.
     let delayed=false;
     await page.route('**/api/movies/*/play',async route=>{
       if(!delayed){delayed=true;await new Promise(resolve=>setTimeout(resolve,250));}
       await route.continue().catch(()=>{});
     });
-    await open('DESK-000');await page.getByRole('button',{name:'选择播放器',exact:true}).click();
+    await open('DESK-000');await page.getByRole('button',{name:'网页播放',exact:true}).click();
     await page.locator('#detail-resource').selectOption(initial);
-    await page.waitForTimeout(400);assert.equal(await page.locator('#play-panel').isVisible(),false);
+    await page.waitForTimeout(400);assert.equal(await page.locator('video').getAttribute('src'),null);
     await page.unroute('**/api/movies/*/play');
-    await page.getByRole('button',{name:'选择播放器',exact:true}).click();await page.locator('.player-links').waitFor();
-    assert.match(decodeURIComponent(await page.locator('#detail-player-open').getAttribute('href')),new RegExp('MediaSourceId='+initial));
+    await page.evaluate(()=>{window.copied='';});
+    await page.getByRole('button',{name:'复制播放链接',exact:true}).click();
+    await page.waitForFunction(id=>window.copied.includes('MediaSourceId='+id),initial);
     await page.locator('.detail-cast .actor-chip').click();await profile('演员甲',40);
     assert.equal(await page.locator('#detail[open]').count(),0);
     await page.goBack();await profile('厂商甲',1);
-    console.log('PASS studio profile and detail: facts, roles, lazy gallery, keyboard photos, resource selection, player preference and stale-request cancellation');
+    console.log('PASS studio profile and detail: facts, roles, lazy gallery, keyboard photos, resource selection, visible player buttons and stale-request cancellation');
 
     await page.locator('a.nav-link[href="#library"]').click();await count(80);
     await page.locator('#sort').selectOption('title');await count(80);await open('DESK-000');

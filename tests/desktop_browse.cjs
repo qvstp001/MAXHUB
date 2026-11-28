@@ -54,7 +54,7 @@ const assert=require('node:assert/strict');
     await page.getByRole('button',{name:'全部清除',exact:true}).click();await count(80);
     assert.equal(await page.locator('.combo-chip').count(),0);
     await page.locator('.poster-open').first().click();await page.locator('.detail-heading').waitFor();
-    await page.getByRole('button',{name:'选择播放器'}).click();await page.locator('.player-links').waitFor();
+    await page.getByRole('button',{name:'下载 M3U',exact:true}).click();await page.locator('.detail-play-actions[aria-busy=false]').waitFor();
     await page.getByRole('button',{name:'关闭详情'}).click();await count(80);
     await choose('tag',['共有']);await count(80);
     await page.locator('#search').fill('没有这个影片');await count(0);
