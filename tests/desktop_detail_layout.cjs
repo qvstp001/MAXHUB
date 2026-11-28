@@ -9,8 +9,8 @@ const assert=require('node:assert/strict');
    page.on('pageerror',error=>errors.push(error.message));let variant='normal';
    await page.route('**/api/movies/*',async route=>{
     const response=await route.fetch(),data=await response.json();
-    if(variant==='long'){
-     data.title='长标题与资料完整的桌面影片 '.repeat(20);data.original_title='A long original title '.repeat(8);
+    if(variant==='long'||variant==='dense'){
+     if(variant==='long'){data.title='长标题与资料完整的桌面影片 '.repeat(20);data.original_title='A long original title '.repeat(8);}
      data.plot='这是一段用于验证阅读与滚动的虚构简介。'.repeat(70);
      data.actors=Array.from({length:8},(_,i)=>({...data.actors[0],name:'示例演员 '+(i+1)}));
      data.tags=Array.from({length:12},(_,i)=>'示例标签 '+(i+1));
@@ -30,7 +30,13 @@ const assert=require('node:assert/strict');
     const play=await page.getByRole('button',{name:'网页播放',exact:true}).boundingBox();assert(play.y>40&&play.y+play.height<page.viewportSize().height-20);
     const columns=await page.locator('.detail-shell').evaluate(d=>[...d.children].map(e=>e.getBoundingClientRect().toJSON()));assert(columns[0].right<columns[1].left);
    };
-   await open();await geometry();
+   const firstScreen=async()=>{
+    assert((await page.locator('.detail-art-main').boundingBox()).height<=181);
+    for(const selector of ['.detail-cast','.detail-plot']){
+     const box=await page.locator(selector).boundingBox();assert(box.y>=40&&box.y+box.height<page.viewportSize().height-24,selector+' should fit the first screen');
+    }
+   };
+   await open();await geometry();await firstScreen();
    assert.equal(await page.locator('.detail-resource-location').isVisible(),false);
    assert.equal(await page.locator('video').getAttribute('src'),null);
    for(const theme of ['light','dark']){
@@ -40,6 +46,12 @@ const assert=require('node:assert/strict');
    await page.locator('#detail').getByRole('button',{name:'海报',exact:true}).click();
    await page.waitForFunction(()=>document.querySelector('.detail-art-main').dataset.art==='poster');await geometry();
    await page.locator('.detail-source summary').click();assert(await page.locator('.detail-resource-location a').isVisible());
+   await close();variant='dense';await open();await geometry();await firstScreen();
+   const preview=await page.locator('.detail-plot p').boundingBox();
+   await page.getByRole('button',{name:'展开全文',exact:true}).click();
+   assert((await page.locator('.detail-plot p').boundingBox()).height>preview.height);
+   await page.getByRole('button',{name:'收起简介',exact:true}).click();
+   await page.locator('#detail').evaluate(d=>{d.scrollTop=0;});await firstScreen();
    await close();variant='long';await open();await geometry();
    await page.locator('.subtitle-tools summary').click();await page.getByRole('button',{name:'搜索字幕',exact:true}).scrollIntoViewIfNeeded();
    assert(await page.getByRole('button',{name:'搜索字幕',exact:true}).isVisible());

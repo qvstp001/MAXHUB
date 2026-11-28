@@ -8,6 +8,7 @@ globalThis.MovieDetail=class MovieDetail {
       const button=event.target.closest('[data-detail-action]');if(button)this.action(button);
     };
     this.dialog.addEventListener('close',()=>this.cancel());
+    window.addEventListener('resize',()=>this.measurePlot());
     this.photo.onclick=event=>{
       if(event.target===this.photo){this.photo.close();return;}
       const button=event.target.closest('[data-photo-action]');if(!button)return;
@@ -56,23 +57,27 @@ globalThis.MovieDetail=class MovieDetail {
     this.dialog.innerHTML=this.toolbar()+`
       <div class="detail-shell">
         <main class="detail-main">
+          <div class="detail-hero">
+          <section class="detail-media" aria-label="封面与播放">
+            <section id="detail-browser" class="detail-browser" aria-label="网页播放器" hidden><video controls playsinline preload="none" aria-label="影片播放"></video><p class="browser-status" role="status">点击「网页播放」后加载视频。</p></section>
+            <a class="detail-art-main" data-art="${this.art}" ${m[this.art]?`href="${esc(m[this.art])}" target="_blank" rel="noopener"`:''} aria-label="查看影片原图"><span class="detail-art-placeholder">${icon('film')}<span>${m[this.art]?'正在读取封面…':'暂无本地封面'}</span></span>${m[this.art]?`<img id="detail-image" src="${esc(m[this.art])}" alt="${esc(m.title)}" decoding="async">`:''}</a>
+            <div class="detail-art-controls"><div class="layout-toggle"><button data-detail-action="art" data-art="cover" ${!m.cover?'disabled':''} class="${this.art==='cover'?'selected':''}">横幅</button><button data-detail-action="art" data-art="poster" ${!m.poster?'disabled':''} class="${this.art==='poster'?'selected':''}">海报</button></div><a id="detail-original" class="text-link" target="_blank" rel="noopener" ${m[this.art]?`href="${esc(m[this.art])}"`: 'hidden'}>查看原图 ${icon('external')}</a></div>
+          </section>
+            <div class="detail-intro">
           <div class="detail-heading">
             <span class="detail-eyebrow">${esc(m.code||'本地影片')}</span>
             <h2 id="detail-title">${esc(m.title)}</h2>
             ${m.original_title&&m.original_title!==m.title?`<p class="detail-original-title">${esc(m.original_title)}</p>`:''}
           </div>
           <dl class="detail-facts">${[[m.date||m.year,'发行日期'],[m.runtime?m.runtime+' 分钟':'','时长'],[m.score?Number(m.score).toFixed(1):'','评分']].map(([value,label])=>`<div><dt>${label}</dt><dd>${esc(value||'未记录')}</dd></div>`).join('')}</dl>
-          <section class="detail-media" aria-label="封面与播放">
-            <section id="detail-browser" class="detail-browser" aria-label="网页播放器" hidden><video controls playsinline preload="none" aria-label="影片播放"></video><p class="browser-status" role="status">点击「网页播放」后加载视频。</p></section>
-            <a class="detail-art-main" data-art="${this.art}" ${m[this.art]?`href="${esc(m[this.art])}" target="_blank" rel="noopener"`:''} aria-label="查看影片原图"><span class="detail-art-placeholder">${icon('film')}<span>${m[this.art]?'正在读取封面…':'暂无本地封面'}</span></span>${m[this.art]?`<img id="detail-image" src="${esc(m[this.art])}" alt="${esc(m.title)}" decoding="async">`:''}</a>
-            <div class="detail-art-controls"><div class="layout-toggle"><button data-detail-action="art" data-art="cover" ${!m.cover?'disabled':''} class="${this.art==='cover'?'selected':''}">横幅</button><button data-detail-action="art" data-art="poster" ${!m.poster?'disabled':''} class="${this.art==='poster'?'selected':''}">海报</button></div><a id="detail-original" class="text-link" target="_blank" rel="noopener" ${m[this.art]?`href="${esc(m[this.art])}"`: 'hidden'}>查看原图 ${icon('external')}</a></div>
-          </section>
-          ${gallery}
+            </div>
+          </div>
           <div class="detail-information">
             ${m.actors.length?`<section class="detail-cast"><h3>出演演员 <span>${m.actors.length}</span></h3><div class="actor-chips">${m.actors.map(a=>this.link('actor',a.name,`<span class="mini-avatar">${a.thumb?`<img src="${esc(a.thumb)}${a.thumb.includes('?')?'&':'?'}size=avatar" alt="" loading="lazy" decoding="async">`:esc([...a.name][0])}</span><span>${esc(a.name)}${a.role?`<small>${esc(a.role)}</small>`:''}</span>`,'actor-chip')).join('')}</div></section>`:''}
-            ${m.plot?`<details class="detail-plot" open><summary>剧情简介</summary><p>${esc(m.plot)}</p></details>`:''}
+            ${m.plot?`<section class="detail-plot"><h3>剧情简介</h3><p>${esc(m.plot)}</p><button class="text-link detail-plot-toggle" data-detail-action="plot" aria-expanded="false" hidden>展开全文</button></section>`:''}
             ${m.tags.length?`<section class="detail-tags"><h3>影片标签</h3><div class="chips">${m.tags.map(t=>this.link('tag',t)).join('')}</div></section>`:''}
           </div>
+          ${gallery}
         </main>
         <aside class="detail-summary" aria-label="播放与影片资料">
           <section class="detail-playback" aria-label="资源与播放">
@@ -90,8 +95,13 @@ globalThis.MovieDetail=class MovieDetail {
     this.dialog.scrollTop=0;
     this.dialog.querySelector('#detail-resource').onchange=event=>this.selectResource(event.target.value);
     this.paintResource();this.mountSubtitles();this.imageFallbacks(this.dialog);
+    requestAnimationFrame(()=>this.measurePlot());
     const galleryElement=this.dialog.querySelector('.detail-gallery');if(galleryElement)galleryElement.ontoggle=()=>{if(galleryElement.open&&!this.galleryShown)this.morePhotos();};
     this.dialog.querySelector('[aria-label="关闭详情"]').focus({preventScroll:true});
+  }
+  measurePlot(){
+    const plot=this.dialog.querySelector('.detail-plot');if(!this.dialog.open||!plot||plot.classList.contains('is-expanded'))return;
+    const text=plot.querySelector('p');plot.querySelector('button').hidden=text.scrollHeight<=text.clientHeight+1;
   }
   selectResource(id) {
     const resource=this.data.resources.find(r=>r.id===id&&r.available);if(!resource)return;
@@ -167,6 +177,7 @@ globalThis.MovieDetail=class MovieDetail {
     else if(action==='save-list'&&this.data)this.options.saveToList(this.data);
     else if(action==='art')this.showArt(button.dataset.art);
     else if(action==='more-photos')this.morePhotos();
+    else if(action==='plot'){const expanded=button.closest('.detail-plot').classList.toggle('is-expanded');button.setAttribute('aria-expanded',String(expanded));button.textContent=expanded?'收起简介':'展开全文';if(!expanded)this.measurePlot();}
     else if(action==='photo')this.showPhoto(Number(button.dataset.index));
 
   }
