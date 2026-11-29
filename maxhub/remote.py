@@ -10,7 +10,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 class RemoteError(ValueError):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -52,7 +54,9 @@ def fetch(url, validate, maximum=4 * 1024 * 1024):
                     url = urljoin(url, location)
                     continue
                 error.close()
-                raise RemoteError('来源暂不可用，请稍后重试') from None
+                message = (f'来源限制访问（HTTP {error.code}），请稍后重试或切换来源' if error.code in (403, 429)
+                           else '来源页面不存在（HTTP 404）' if error.code == 404 else '来源暂不可用，请稍后重试')
+                raise RemoteError(message, status=error.code) from None
             with response:
                 data = bytearray()
                 read = getattr(response, 'read1', response.read)

@@ -109,6 +109,7 @@ node tests/desktop_extras.cjs
 node tests/desktop_detail_layout.cjs
 node tests/desktop_appearance.cjs
 node tests/desktop_actors.cjs
+node tests/desktop_actor_sources.cjs
 ```
 
 Linux/macOS 可用 `NODE_PATH="$PWD/.test-data/browser-tools/node_modules"`；未安装 Edge 时，通过本地 Playwright CLI `node .test-data/browser-tools/node_modules/playwright/cli.js install chromium` 安装测试浏览器，并清除 `PLAYWRIGHT_BROWSER_CHANNEL`。脚本仅使用 1440 × 1000、1100 × 800 桌面窗口，地址默认 `http://127.0.0.1:18099`，可用 `MAXHUB_TEST_URL` 指定。失败截图在 `artifacts/`，不用提交。
@@ -166,3 +167,17 @@ NAS 部署读 README。升级前停止容器并备份整个数据卷；固定版
 设置专项 `desktop_sources.cjs` 覆盖1440/1100媒体来源添加、移除、重复、无效路径与刷新恢复，以及直连/反代端口更新、IPv6/路径保留、令牌继续替换和签名302。只使用虚构目录与STRM，不连接LitePan；新界面沿用原设置API，未改变服务或数据库。
 
 演员管理 `desktop_actors.cjs` 自动启动两套独立虚构服务/数据库并清理进程，不依赖已运行的18099服务；本机Python默认使用.venv，可用MAXHUB_PYTHON指定。覆盖1440/1100批量选择/停止/明细、真实上传/错误图片、真实合并预览与确认、头像/收藏/别名及重扫；Gfriends批量传输模拟，不访问公网。持久别名表与原始metadata分离，扫描重建索引时通过actor_aliases归一化；上传经Pillow验证后写/data/portraits。
+
+
+## 多来源头像与中文匹配
+
+用户新增授权 Gfriends 以外的演员头像来源和中文姓名匹配，取代早期只限Gfriends的范围；仍不扩展整套人物简介/影片资料刮削或订阅。`actor_names.py` 使用纯Python `opencc-python-reimplemented`（0.1.7 wheel约0.46MiB）和官方OpenCC日文字形字典；数据与Apache-2.0许可证在`maxhub/name_data`，必须随容器复制，不能放在被忽略的data目录。来源参考和边界见[ACTOR_SOURCES.md](ACTOR_SOURCES.md)。
+
+`actor_sources.py` 独立解析AVBase的Next.js人物对象、Minnano的Person结构和人物表格，不接收任意URL、不导入作品列表。固定HTTPS页面/头像主机逐跳验证，页面2MiB、图片8MiB；人物记录缓存一天，每来源串行间隔一秒，失败退避五分钟（404允许下一字形）。`portraits.py` 管理Gfriends中文转换、只在搜索显示近似姓名、内存候选、同源预览和持久匹配。批量CAS同时保护头像与匹配规则；规则与本地actor_aliases相互独立，合并在同一事务迁移。
+
+`test_actor_sources.py` 使用虚构来源页面测试中文/字形、同名歧义、近似候选、结构限定、固定来源、预览重用与失效、确认/重启/合并/清除、自动回退、404与403退避、并发手动头像保护。`desktop_actor_sources.cjs` 自动启动独立虚构库，`MAXHUB_FIXTURE_PORTRAITS=1`仅在测试入口注入虚构传输，实际走HTTP/Pillow/SQLite；覆盖1440/1100候选预览、确认、规则清除、刷新、迟到搜索与批量来源，不访问NAS/公网。
+
+2026-11-29独立公网探针使用公开文档中的示例姓名（非馆藏）：中文「三上悠亚」成功匹配AVBase「三上悠亜」，头像5243B、125×125可解码；Minnano返回访问限制，只验证失败提示与回归解析，不声明该站当前可用。未连接NAS、未进行真实馆藏刮削；发布部署需按当前授权范围另行执行。
+
+
+本轮本机验收：66项服务测试全部通过；后续姓名括号候选/错误提示的小调整又通过8项来源专项与11项头像/字幕专项。地址测试、JavaScript语法、diff检查通过；十套桌面脚本browse/profiles/collections/sources/playback/extras/detail_layout/appearance/actors/actor_sources通过（1440×1000、1100×800，播放脚本还含原生合成视频实际解码）。播放/字幕测试补上搜索防抖完成后的等待，避免检索切页时过早打开详情产生竞态。新演员候选区域两个桌面截图已目视复核。此机无Docker/Podman，未构建或发布新镜像；本轮未推送Git、未连接或部署NAS。

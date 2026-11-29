@@ -66,6 +66,16 @@ def main():
             f'<sample>{sample}</sample><sample>{sample2}</sample>'
             f'<tag>共有</tag>{tags}<thumb aspect="poster">{image}</thumb></movie>', encoding='utf-8')
     app = App(root / 'data', [media], 'http://127.0.0.1:18099')
+    if os.getenv('MAXHUB_FIXTURE_PORTRAITS') == '1':
+        import json
+        # Explicit fictional transport for candidate/preview/persistent binding browser tests.
+        app.portraits.directory.joinpath('index.json').write_text(json.dumps({
+            '架空結衣': 'synthetic/架空結衣.jpg', '虚构译名': 'synthetic/架空結衣.jpg'}), encoding='utf-8')
+        item = dict(source='avbase', id='架空結衣', label='架空結衣', aliases=['架空結衣', '虚构译名'],
+                    image='https://pics.dmm.co.jp/mono/actjpgs/synthetic.jpg')
+        app.portraits.sources.search = lambda source, query, **kwargs: [dict(item)] if source == 'avbase' else []
+        app.portraits.sources.identity = lambda source, identity: dict(item)
+        app.portraits.download = lambda item: media.joinpath('actor.png').read_bytes()
     app.scanner.lock.acquire()
     app.scanner.run(force=True)
     if app.scanner.status['errors']:

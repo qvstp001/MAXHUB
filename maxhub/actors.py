@@ -81,6 +81,12 @@ class Actors:
             if favorite is not None:
                 db.execute(f'DELETE FROM favorite_actors WHERE name IN ({marks})', names)
                 db.execute('INSERT INTO favorite_actors VALUES (?,?)', (target, favorite))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='portrait_matches'").fetchone():
+                binding = db.execute(f'SELECT * FROM portrait_matches WHERE name IN ({marks}) '
+                                     'ORDER BY (name=?) DESC,updated DESC LIMIT 1', [*names, target]).fetchone()
+                if binding:
+                    db.execute(f'DELETE FROM portrait_matches WHERE name IN ({marks})', names)
+                    db.execute('INSERT INTO portrait_matches VALUES (?,?,?)', (target, binding['match'], binding['updated']))
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='actor_portraits'").fetchone():
                 # Retain the chosen primary portrait, otherwise prefer an uploaded source portrait.
                 portrait = db.execute(f'SELECT * FROM actor_portraits WHERE name IN ({marks}) '

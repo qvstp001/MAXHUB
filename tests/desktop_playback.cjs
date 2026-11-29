@@ -27,7 +27,7 @@ const clip=require('./synthetic-video.cjs');
     const base=process.env.MAXHUB_TEST_URL||'http://127.0.0.1:18099';
     const open=async()=>{await page.getByRole('button',{name:'查看 DESK-000',exact:true}).click();await page.locator('#detail-resource').waitFor();};
     const start=()=>page.getByRole('button',{name:'网页播放',exact:true}).click();
-    await page.goto(base+'/#library');await page.locator('#search').fill('DESK-000');await open();
+    await page.goto(base+'/#library');await page.locator('#search').fill('DESK-000');await page.waitForFunction(()=>document.querySelectorAll('.movie-card').length===1&&location.hash.includes('DESK-000'));await open();
     await page.evaluate(()=>{
       localStorage.setItem('maxhub.player','potplayer');window.externalLinks=[];
       const original=HTMLAnchorElement.prototype.click;

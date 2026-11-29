@@ -25,3 +25,12 @@
 - `POST /api/portraits/upload`：`{name,image}`，image为不带data前缀的Base64。只接受JPEG/PNG/WebP，最多6MiB与1200万像素；上传端点请求体上限9MiB，其余JSON端点仍为64KiB。返回同源WebP地址与`portrait_source:"custom"`。
 - `POST /api/actors/merge`：`{target,names:[姓名],preview:true}`只预览主姓名、待合并姓名与去重影片数；省略preview或传false执行原子合并。需至少两个不同的现有演员组，一次names最多100项。影片索引、收藏和覆盖头像归于主姓名，源metadata/媒体不改写。
 - 演员entity新增`aliases`，`portrait_source`为Gfriends或custom；旧演员名筛选/资料链接自动解析为主姓名，别名可搜索。新增持久表`actor_aliases(alias,canonical,added)`，`actor_portraits`新增source字段，旧缓存按Gfriends迁移。备份应保留整个/data。
+
+## 多来源演员匹配
+
+- `POST /api/portraits` 扩展 `{name,query?,source?}`，source 为 `auto|gfriends|avbase|minnano`。旧客户端省略来源仍使用 Gfriends；网页显式选择 auto。自动获取只接受唯一的姓名/字形/来源别名匹配，有歧义返回400。
+- `GET /api/portraits/search?name=本地演员&q=匹配姓名&source=auto` 返回 `{results,errors}`，候选包括来源、姓名、别名、exact、candidate 与同源 preview。仅显式搜索提供近似候选；搜索本身不改变头像和匹配规则。每次至多8个Gfriends、1个AVBase、4个Minnano候选。
+- `GET /api/portraits/preview?candidate=...` 返回受限下载并经Pillow验证的WebP。候选只在服务内存保存30分钟，最多200项，重启失效；浏览器不能提交远程URL。选用 `POST /api/portraits {name,candidate}`；candidate仅适用于其本地演员/手动合并后的演员。
+- 获取或确认成功后，头像与匹配规则在同一数据库事务写入。演员响应新增 `portrait_match:{source,label,query}`；`portrait_source` 可为 Gfriends、AVBase、Minnano、custom。`POST /api/portraits {name,forget:true}` 清除规则但保留头像，reset继续只移除头像覆盖。
+- 批量 `POST /api/portraits/job` 支持 source；auto优先复用保存的人物身份，再依次尝试三种来源。来源暂不可用不会把保存的人物换成另一个猜测。批量保存时同时比较头像和匹配规则快照，不覆盖中途的手动修改；自定义头像始终跳过。
+- 新表 `portrait_matches(name,match,updated)` 独立于NFO和本地演员合并别名；保存来源人物ID、匹配词与少量公开头像资料，手动合并时优先主姓名规则。缓存/规则均只存于/data，备份需包含整个数据目录。
