@@ -244,9 +244,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != 'HEAD':
             self.wfile.write(data)
 
-    def body(self):
+    def body(self, maximum=65536):
         length = int(self.headers.get('Content-Length', '0'))
-        if not 0 <= length <= 65536:
+        if not 0 <= length <= maximum:
             raise ValueError('请求体过大')
         result = json.loads(self.rfile.read(length) or b'{}')
         if not isinstance(result, dict):
@@ -355,15 +355,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def api(self, path, query, post):
         collections = self.app.store.collections
+        if path == '/api/actors/merge' and post:
+            values = self.body()
+            if set(values) - {'target', 'names', 'preview'}:
+                raise ValueError('无效的演员合并请求')
+            return self.send(body=self.app.store.actors.merge(values.get('target'), values.get('names'), values.get('preview', False)))
+        if path == '/api/portraits/upload' and post:
+            values = self.body(9 * 1024 * 1024)
+            if set(values) != {'name', 'image'}:
+                raise ValueError('无效的头像上传请求')
+            return self.send(body=self.app.portraits.upload(values['name'], values['image']))
         if path == '/api/portraits/job':
             if post:
                 values = self.body()
-                if set(values) - {'cancel'} or ('cancel' in values and type(values['cancel']) is not bool):
+                if set(values) - {'cancel', 'names', 'mode'} or ('cancel' in values and type(values['cancel']) is not bool):
                     raise ValueError('无效的头像补全请求')
                 if values.get('cancel') is True:
                     self.app.portraits.cancelled.set()
                 else:
-                    return self.send(body=self.app.portraits.start())
+                    return self.send(body=self.app.portraits.start(values.get('names'), values.get('mode', 'missing')))
             return self.send(body=self.app.portraits.status.copy())
         if path == '/api/portraits' and post:
             values = self.body()
@@ -460,6 +470,7 @@ class Handler(BaseHTTPRequestHandler):
             entity = self.app.store.catalog.entity(query.get('kind', [''])[0], query.get('name', [''])[0])
             if entity and entity['kind'] == 'actor':
                 entity['favorite'] = collections.is_favorite_actor(entity['name'])
+                entity['aliases'] = self.app.store.actors.aliases(entity['name'])
                 self.app.portraits.decorate([entity])
             if entity:
                 self.app.portraits.decorate(entity['related']['actors'])

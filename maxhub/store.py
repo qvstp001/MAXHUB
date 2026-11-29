@@ -32,6 +32,8 @@ class Store:
             db.execute('DELETE FROM settings WHERE key=?', ('litepan_url',))
             db.execute('UPDATE settings SET value=? WHERE key=? AND value=?',
                        (json.dumps('proxy'), 'playback_mode', json.dumps('litepan')))
+        from .actors import Actors
+        self.actors = Actors(self)
         from .catalog import Catalog
         self.catalog = Catalog(self)
         from .collections import Collections
@@ -65,12 +67,16 @@ class Store:
         with self.connect() as db:
             movies = db.execute('SELECT m.*, s.favorite,s.watched,s.rating,s.last_played FROM movies m LEFT JOIN user_state s ON s.movie_id=m.id WHERE EXISTS (SELECT 1 FROM resources r WHERE r.movie_id=m.id)').fetchall()
             resources = db.execute('SELECT id,movie_id,root,path,available FROM resources ORDER BY path COLLATE NOCASE').fetchall()
+            from .actors import actors_for
+            metadata = {r['id']: json.loads(r['metadata']) for r in movies}
+            for item in metadata.values():
+                item['actors'] = actors_for(db, item['actors'])
         grouped = {}
         for row in resources:
             grouped.setdefault(row['movie_id'], []).append(dict(row))
         result = []
         for row in movies:
-            item = json.loads(row['metadata'])
+            item = metadata[row['id']]
             item.update(id=row['id'], added=row['added'], favorite=bool(row['favorite']),
                         watched=bool(row['watched']), rating=row['rating'] or 0, last_played=row['last_played'])
             item['resources'] = grouped.get(row['id'], [])
@@ -82,9 +88,12 @@ class Store:
         with self.connect() as db:
             row = db.execute('SELECT m.*,s.favorite,s.watched,s.rating,s.last_played FROM movies m LEFT JOIN user_state s ON s.movie_id=m.id WHERE m.id=?', (identity,)).fetchone()
             resources = db.execute('SELECT id,movie_id,root,path,available FROM resources WHERE movie_id=? ORDER BY path COLLATE NOCASE', (identity,)).fetchall()
+            if row:
+                from .actors import actors_for
+                item = json.loads(row['metadata'])
+                item['actors'] = actors_for(db, item['actors'])
         if not row:
             return None
-        item = json.loads(row['metadata'])
         item.update(id=row['id'], added=row['added'], favorite=bool(row['favorite']),
                     watched=bool(row['watched']), rating=row['rating'] or 0, last_played=row['last_played'])
         item['resources'] = [dict(r) for r in resources]

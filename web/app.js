@@ -34,7 +34,7 @@ let entityPending=false,entityController,pollTimer,browseVersion=0,queryVersion=
 const positions=new Map();
 const folderBrowser=new FolderBrowser({api,esc,icon,href:(root,path)=>folderLink(root,path),onRecursive:recursive=>changeBrowse({recursive})});
 const filterPicker=new FilterPicker({api,esc,icon,toast,apply:changes=>changeBrowse(changes)});
-const portraitControls=new PortraitControls({api,esc,icon,toast});
+const portraitControls=new PortraitControls({api,esc,icon,toast,merged:name=>{const href=MaxhubBrowse.profile('actor',name);if(href===currentAddress)render();else navigate(href);refreshStats();}});
 const movieDetail=new MovieDetail({api,esc,icon,toast,copy,saveToList:movie=>collections.chooseMovieLists(movie),profileHref:MaxhubBrowse.profile,filterHref:(kind,name)=>filterHref(kind,name),folderHref:r=>MaxhubBrowse.href({...MaxhubBrowse.defaults(),view:'folders',root:r.root,folder:r.folder})});
 const collections=new CollectionManager({api,esc,icon,toast,restoreScroll,changed:()=>{
   if(state.view==='favorites')collections.renderPage($('#saved-results'),state.search);
@@ -63,7 +63,7 @@ function shell() {
     <div class="sidebar-head"><a class="brand" href="#library" title="MAXHUB"><span class="brand-mark">${icon('film')}</span><span class="brand-name">MAXHUB</span></a><button class="icon-button" data-action="nav-toggle" aria-label="展开或收起导航" aria-expanded="${state.sidebarOpen}">${icon('panel')}</button></div>
     <nav aria-label="主导航">${nav('library','媒体库','grid',`<b id="library-count">${state.stats.total}</b>`)}${nav('actors','演员','people')}${nav('fields','厂商与标签','tag')}${nav('favorites','收藏','heart')}</nav>
     <div class="sidebar-bottom">${nav('settings','设置','settings')}<div class="sidebar-foot"><span>MAXHUB <small>${esc(state.settings.version)} · <a href="https://github.com/qvstp001/MAXHUB" target="_blank" rel="noopener">源码</a></small></span><button class="icon-button theme-button" data-action="theme" aria-label="切换明暗主题"><span class="theme-sun">${icon('sun')}</span><span class="theme-moon">${icon('moon')}</span></button></div></div></aside>
-    <div class="workspace"><header class="topbar"><button class="icon-button mobile-menu" data-action="nav-toggle" aria-label="打开导航" aria-expanded="${state.sidebarOpen}">${icon('panel')}</button><strong id="crumb"></strong><label class="search global-search">${icon('search')}<input id="search" type="search" placeholder="搜索馆藏" aria-label="搜索影片" autocomplete="off"><kbd>/</kbd></label><div class="top-actions"><button class="icon-button" data-action="scan" title="扫描媒体库" aria-label="扫描媒体库">${icon('scan')}</button><button class="icon-button density-button" data-action="density" aria-label="切换卡片密度" title="切换卡片密度">${icon('density')}</button><a class="icon-button" href="#settings" aria-label="打开设置" title="设置">${icon('settings')}</a><button class="icon-button theme-button" data-action="theme" aria-label="切换明暗主题"><span class="theme-sun">${icon('sun')}</span><span class="theme-moon">${icon('moon')}</span></button></div></header><main id="content"></main></div>`;
+    <div class="workspace"><header class="topbar"><button class="icon-button mobile-menu" data-action="nav-toggle" aria-label="打开导航" aria-expanded="${state.sidebarOpen}">${icon('panel')}</button><strong id="crumb"></strong><label class="search global-search">${icon('search')}<input id="search" type="search" placeholder="搜索馆藏" aria-label="搜索影片" autocomplete="off"><kbd>/</kbd></label><div class="top-actions"><div id="library-layout" class="layout-toggle" role="group" aria-label="封面比例"><button data-action="layout" data-value="cover">横幅</button><button data-action="layout" data-value="poster">海报</button></div></div></header><main id="content"></main></div>`;
   const search=()=>{
     queryVersion++;movieController?.abort();clearTimeout(searchTimer);
     searchTimer=setTimeout(()=>changeBrowse({search:$('#search').value,view:isBrowseView()||state.view==='favorites'?state.view:'library'}),220);
@@ -113,13 +113,22 @@ function route() {
   if($('#search').value!==state.search)$('#search').value=state.search;
   document.querySelectorAll('.nav-link').forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+state.view));
   if(innerWidth<=760){state.sidebarOpen=false;$('#app').classList.remove('nav-open');}
-  movieDetail.close();if($('#collection-dialog').open)$('#collection-dialog').close();render();
+  movieDetail.close();portraitControls.dialog.close();if($('#collection-dialog').open)$('#collection-dialog').close();render();
 }
 function heading(kicker,title,description,trailing='') { return `<section class="page-heading"><div><h1>${title}</h1><p>${description}</p></div>${trailing}</section>`; }
+function updateLayoutControls() {
+  const toggle=$('#library-layout');
+  toggle.hidden=!isBrowseView();
+  toggle.querySelectorAll('button').forEach(button=>{
+    const selected=button.dataset.value===state.layout;
+    button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));
+  });
+}
 function render() {
   if(!$('#content')) return;
   browseVersion++;movieController?.abort();queryVersion++;filterPicker.dispose();folderBrowser.detach();controlsObserver.disconnect();entityController?.abort();entityPending=false;collections.disposePage();
   $('#crumb').textContent=({library:'媒体库',actors:'演员',folders:'文件夹',fields:'厂商与标签',settings:'设置',favorites:'收藏'})[state.view];
+  updateLayoutControls();
   if(state.view==='settings') renderSettings();
   else if(state.view==='favorites'){
     $('#content').innerHTML=heading('','收藏','常看的演员与自己整理的影片清单。')+'<div id="saved-results"></div>';
@@ -144,8 +153,8 @@ function comboMarkup() {
 function renderLibrary() {
   const folders=state.view==='folders';
   state.total=null;
-  $('#content').innerHTML=`${state.list?'<div id="saved-list-header"></div>':''}${MaxhubBrowse.entity(state)?'<div id="entity-header" class="entity-header"></div>':'<div id="highlights"></div>'}${comboMarkup()}<section class="library-controls"><div class="filter-row"><div class="tabs"><button class="tab ${!state.filter?'selected':''}" data-action="filter" data-value="">全部影片</button><button class="tab ${state.filter==='missing'?'selected':''}" data-action="filter" data-value="missing">资源缺失</button></div><div id="filter-pickers"></div><a href="${esc(MaxhubBrowse.href({...state,view:folders?'library':'folders',page:1}))}" class="filter-chip ${folders?'is-selected':''}" aria-label="${folders?'关闭':'打开'}目录树">${icon('folder')} 文件夹</a></div>
-    <div class="control-row"><span id="collection-stats">${statsMarkup()}</span><div class="control-options"><div class="layout-toggle" aria-label="封面比例"><button class="${state.layout==='cover'?'selected':''}" data-action="layout" data-value="cover" aria-pressed="${state.layout==='cover'}">横幅</button><button class="${state.layout==='poster'?'selected':''}" data-action="layout" data-value="poster" aria-pressed="${state.layout==='poster'}">海报</button></div><label class="sort-label"><span class="sr-only">排序</span><select id="sort" aria-label="影片排序"><option value="added">最近添加</option><option value="date">发行日期</option><option value="title">番号顺序</option><option value="score">元数据评分</option></select></label></div></div></section>
+  $('#content').innerHTML=`${state.list?'<div id="saved-list-header"></div>':''}${MaxhubBrowse.entity(state)?'<div id="entity-header" class="entity-header"></div>':'<div id="highlights"></div>'}${comboMarkup()}<section class="library-controls"><div class="filter-row"><div id="filter-pickers"></div><a href="${esc(MaxhubBrowse.href({...state,view:folders?'library':'folders',page:1}))}" class="filter-chip ${folders?'is-selected':''}" aria-label="${folders?'关闭':'打开'}目录树">${icon('folder')} 文件夹</a></div>
+    <div class="control-row"><span id="collection-stats">${statsMarkup()}</span><div class="control-options"><label class="sort-label"><span class="sr-only">排序</span><select id="sort" aria-label="影片排序"><option value="added">最近添加</option><option value="date">发行日期</option><option value="title">番号顺序</option><option value="score">元数据评分</option></select></label></div></div></section>
     ${folders?'<div class="folder-browse"><aside id="folder-tree" class="folder-tree-panel"></aside><section class="folder-results"><div id="folder-header" class="folder-header"></div><div id="results" aria-live="polite"></div></section></div>':'<div id="results" aria-live="polite"></div>'}`;
   $('#sort').value=state.sort;$('#sort').onchange=e=>changeBrowse({sort:e.target.value});
   filterPicker.mount($('#filter-pickers'),state);controlsObserver.observe($('.library-controls'));
@@ -226,15 +235,15 @@ async function renderEntity() {
     }).join('')}</div></div>`:'';
     target.innerHTML=`<nav class="entity-breadcrumbs" aria-label="资料页路径"><a href="#${actor?'actors':'fields'}">${actor?'全部演员':'厂商与标签'}</a><span>/</span><span aria-current="page">${esc(data.name)}</span></nav><section class="entity-card" aria-label="${actor?'演员':'厂商'}资料"><div class="entity-identity"><span class="entity-portrait ${actor?'':'company'}"><span>${actor?esc([...data.name][0]):icon('studio')}</span>${data.thumb?`<img src="${esc(data.thumb)}" alt="${esc(data.name)}" decoding="async">`:''}</span><div class="entity-name"><span class="entity-kind">${actor?'演员':'厂商'} · 本地 NFO</span><h1>${esc(data.name)}</h1><p>本地馆藏统计</p>${actor?`<button class="button actor-favorite" data-action="actor-favorite" data-name="${esc(data.name)}" aria-pressed="${!!data.favorite}">${icon('heart')} ${data.favorite?'已收藏演员':'收藏演员'}</button>`:''}</div><dl class="entity-stats"><div><dt>影片</dt><dd>${data.movie_count}</dd></div><div><dt>可播放影片</dt><dd>${data.available_count}</dd></div><div><dt>播放资源</dt><dd>${data.resource_count}</dd></div><div class="entity-years"><dt>发行年份</dt><dd>${esc(years)}</dd></div></dl></div>${data.missing_count?`<div class="entity-missing"><button data-action="entity-missing">${data.missing_count} 部影片资源不可用 ${icon('arrow')}</button></div>`:''}<div class="entity-associations">${actor?refinements('studio',data.related.studios,'按厂商筛选'):refinements('actor',data.related.actors,'按演员筛选')}${refinements('tag',data.related.tags,'常见标签')}</div></section>`;
     if(actor)portraitControls.profile(target.querySelector('.entity-name'),data,()=>{if(version===browseVersion)renderEntity();});
-    bindActions(target);target.querySelectorAll('img').forEach(img=>img.onerror=()=>{img.hidden=true;});
+    bindActions(target);target.querySelectorAll('img:not(.portrait-upload-preview)').forEach(img=>img.onerror=()=>{img.hidden=true;});
   } catch(error){if(error.name!=='AbortError'&&version===browseVersion&&target.isConnected){target.innerHTML=`<div class="entity-error"><p class="error" role="alert">${esc(error.message)}</p><button class="button" data-action="entity-retry">重试</button><a class="button" href="#${entity.kind==='actor'?'actors':'fields'}">返回索引</a></div>`;bindActions(target);}}
   finally{if(version===browseVersion){entityPending=false;restoreScroll();}}
 }
 function renderFacets() {
   const actors=state.view==='actors';
   $('#content').innerHTML=heading(actors?'PEOPLE IN YOUR COLLECTION':'EXPLORE YOUR LIBRARY',actors?'演员':'厂商与标签',actors?'从本地 NFO 中读取演员，按作品数量浏览。':'选择厂商或影片标签，查看对应影片。')+
-    `<div class="tools"><label class="search">${icon('search')}<input id="facet-search" type="search" placeholder="${actors?'搜索演员':'搜索字段值'}" value="${esc(state.facetSearch)}" aria-label="搜索分类"></label>${actors?'':`<label class="sort-label">字段<select id="field-kind"><option value="studio">厂商</option><option value="tag">影片标签</option></select></label>`}</div><div id="facet-results" aria-live="polite"></div>`;
-  if(actors)portraitControls.batch($('#content .tools'),()=>{if(state.view==='actors'&&!MaxhubBrowse.entity(state))fetchFacets();});
+    `<div class="tools"><label class="search">${icon('search')}<input id="facet-search" type="search" placeholder="${actors?'搜索演员':'搜索字段值'}" value="${esc(state.facetSearch)}" aria-label="搜索分类"></label>${actors?'':`<label class="sort-label">字段<select id="field-kind"><option value="studio">厂商</option><option value="tag">影片标签</option></select></label>`}</div>${actors?'<div id="actor-management"></div>':''}<div id="facet-results" aria-live="polite"></div>`;
+  if(actors)portraitControls.batch($('#actor-management'),()=>{if(state.view==='actors'&&!MaxhubBrowse.entity(state))fetchFacets();});
   if(!actors) {$('#field-kind').value=state.field;$('#field-kind').onchange=e=>{state.field=e.target.value;state.facetPage=1;fetchFacets();};}
   $('#facet-search').oninput=e=>{state.facetSearch=e.target.value;state.facetPage=1;queryVersion++;clearTimeout(searchTimer);searchTimer=setTimeout(fetchFacets,220);};
   fetchFacets();
@@ -250,39 +259,79 @@ async function fetchFacets() {
     target.innerHTML=`<div class="results-label"><span>${data.total.toLocaleString()} 项</span></div><div class="${kind==='actor'?'actor-grid':'facet-grid'}">`+data.items.map(a=>kind==='actor'?
       facetLink('actor',a.name,`<span class="avatar">${a.thumb?`<img src="${esc(a.thumb)}" alt="" loading="lazy" decoding="async">`:esc(a.name.slice(0,1))}</span><strong>${esc(a.name)}</strong><small>${a.count} 部影片 ${icon('arrow')}</small>`,'actor-card'):
       facetLink(kind,a.name,`<span>${esc(a.name)}</span><b>${a.count}</b>`,'facet-tile')).join('')+'</div>'+(!data.items.length?'<p class="muted">暂无匹配的分类。</p>':'')+pagination(data.page,Math.ceil(data.total/data.limit),'facet-page');
+    if(kind==='actor')portraitControls.cards(target,data.items);
     bindActions(target);restoreScroll();
   } catch(error) {if(version===queryVersion && viewVersion===browseVersion) {target.innerHTML='<p class="error">'+esc(error.message)+'</p>';}}
 }
 function openDetail(id){return movieDetail.open(id,state.movies.map(m=>m.id));}
+function appearanceMarkup() {
+  return `<section id="appearance" class="settings-card appearance-card" aria-labelledby="appearance-title"><div class="appearance-heading"><div><h2 id="appearance-title">外观与主题</h2><p class="muted">选择适合你的配色。点击即生效，自动保存在当前浏览器。</p></div><label class="density-setting">卡片密度<select id="density" aria-label="卡片密度"><option value="normal">舒适</option><option value="dense">紧凑</option></select></label></div><div class="theme-grid" role="group" aria-label="选择主题">${window.libraryThemes.map(theme=>`<button type="button" class="theme-option" data-action="theme-choice" data-value="${theme.id}" aria-pressed="${window.getLibraryTheme()===theme.id}"><span class="theme-preview" aria-hidden="true"><span class="theme-preview-nav"></span><span class="theme-preview-content"><i></i><span><i></i><i></i><i></i></span></span></span><span class="theme-option-label"><strong>${theme.name}</strong><span class="theme-check" aria-hidden="true">${icon('check')}</span></span><small>${theme.note}</small></button>`).join('')}</div></section>`;
+}
+function playbackEndpoint(settings) {
+  const value=settings.playback_mode==='proxy'?settings.proxy_url:(settings.rewrite_to||settings.strm_token_origin);
+  return value?new URL(value):null;
+}
+function playbackPortPatch(settings,port) {
+  if(!Number.isInteger(port)||port<1||port>65535)throw new Error('端口应为 1–65535 的整数');
+  const endpoint=playbackEndpoint(settings);
+  if(!endpoint)throw new Error('当前播放使用 STRM 原地址，尚未配置固定的 LitePan 入口');
+  const before=endpoint.origin;
+  if(port===Number(endpoint.port||(endpoint.protocol==='https:'?443:80)))return {};
+  endpoint.port=String(port);
+  if(settings.playback_mode==='proxy')return {proxy_url:endpoint.href};
+  const patch={rewrite_from:settings.rewrite_from||before,rewrite_to:endpoint.href};
+  if(settings.strm_token_origin&&new URL(settings.strm_token_origin).origin===before)patch.strm_token_origin=endpoint.origin;
+  return patch;
+}
+function bindSourceSettings(card) {
+  const form=$('#sources-form',card),input=$('#source-path',card),list=$('#source-list',card),feedback=$('#sources-feedback',card);
+  let busy=false;
+  const renderSources=()=>{
+    list.innerHTML=state.settings.roots.map((path,i)=>`<li class="source-item"><span class="source-folder">${icon('folder')}</span><span class="source-path">${esc(path)}</span><button type="button" class="button" data-source-remove="${i}" aria-label="移除来源 ${esc(path)}">移除</button></li>`).join('');
+    $('#sources-empty',card).hidden=state.settings.roots.length>0;
+    $('#source-count',card).textContent=state.settings.roots.length+' / 32';
+  };
+  const save=async(roots,message)=>{
+    if(busy)return false;
+    busy=true;feedback.textContent='';feedback.classList.remove('error');
+    card.querySelectorAll('#sources-form input,#sources-form button,[data-source-remove]').forEach(el=>el.disabled=true);
+    try{
+      state.settings=await api('/api/settings',{roots});
+      if(card.isConnected){renderSources();feedback.textContent=message;}
+      state.scan=await api('/api/scan');updateScan();return true;
+    }catch(error){if(card.isConnected){feedback.textContent=error.message;feedback.classList.add('error');}return false;}
+    finally{busy=false;if(card.isConnected)card.querySelectorAll('#sources-form input,#sources-form button,[data-source-remove]').forEach(el=>el.disabled=false);}
+  };
+  form.onsubmit=async event=>{
+    event.preventDefault();if(busy)return;
+    const path=input.value.trim();
+    if(!path){input.focus();return;}
+    if(state.settings.roots.includes(path)){feedback.textContent='该目录已添加';feedback.classList.remove('error');input.focus();return;}
+    if(await save([...state.settings.roots,path],'媒体来源已添加，可点击增量扫描导入影片。')){input.value='';input.focus();}
+  };
+  list.onclick=async event=>{
+    const button=event.target.closest('[data-source-remove]');if(!button||busy)return;
+    await save(state.settings.roots.filter((_,i)=>i!==Number(button.dataset.sourceRemove)),'已移除媒体来源');
+  };
+  renderSources();
+}
 function renderSettings() {
-  const s = state.settings;
-  $('#content').innerHTML = heading('MAKE IT YOURS', '设置', '管理媒体来源、扫描任务与播放连接。') + `<div class="settings-grid"><form id="settings-form" class="settings-card"><h2>${icon('play')} 播放连接</h2><p class="muted">播放器安装在打开网页的设备上。请使用该设备可访问的局域网或公网地址。</p><label>播放方式<select name="playback_mode"><option value="proxy" ${s.playback_mode==='proxy'?'selected':''}>302 反代入口</option><option value="direct" ${s.playback_mode==='direct'?'selected':''}>STRM 地址直连（302 跳转）</option></select></label><label>MAXHUB 访问地址<input name="public_url" type="url" value="${esc(s.public_url)}" required placeholder="http://192.168.1.10:8099"></label><label>反代播放入口<input name="proxy_url" type="url" value="${esc(s.proxy_url)}" placeholder="https://proxy.example:10443/media"><small>应为上游指向 MAXHUB 的专用反代入口；现有 Emby 的反代端口不能直接复用。端口和路径按实际配置。</small></label><label>自动扫描间隔（秒）<input name="scan_interval" type="number" min="0" max="604800" value="${s.scan_interval}" required><small>默认 1800 秒；设为 0 关闭定时扫描。配置媒体来源后，启动时扫描一次。</small></label><details><summary>LitePan 旧令牌兼容（可选）</summary><p class="muted">旧 STRM 直连返回 403 时，可填写当前 LitePan 的 STRM 令牌。仅在播放时替换指定地址的令牌，不修改媒体文件。带路径签名的 STRM 请使用专用反代。</p><label>STRM 中的 LitePan 地址<input name="strm_token_origin" type="url" value="${esc(s.strm_token_origin)}" placeholder="http://192.168.1.10:5211"><small>仅填写协议、主机和端口；如配置了地址替换，填写替换后的地址。</small></label><label>当前 STRM 播放令牌<input name="strm_token" type="password" autocomplete="new-password" placeholder="${s.strm_token_configured?'已保存，留空保留':'lpk_strm_…'}"></label><label><input name="clear_strm_token" type="checkbox"> 移除已保存的替换令牌</label></details><details><summary>STRM 地址替换（可选）</summary><p class="muted">STRM 内使用 127.0.0.1 或容器内部地址时，可替换成播放器可访问的地址。只替换完整地址前缀，保留路径、参数与签名。</p><label>原地址前缀<input name="rewrite_from" type="url" value="${esc(s.rewrite_from)}" placeholder="http://internal-service:8080"></label><label>替换为<input name="rewrite_to" type="url" value="${esc(s.rewrite_to)}" placeholder="https://stream.example"></label></details><button class="button primary" type="submit">保存设置 ${icon('check')}</button></form>
-    <div><section class="settings-card"><h2>${icon('film')} 媒体来源</h2><p class="muted">请先在 Docker 中只读挂载媒体目录，再填写容器内的目录路径。</p><form id="sources-form"><label>媒体目录（每行一个）<textarea name="roots" rows="4" placeholder="/movies&#10;/tv">${esc(s.roots.join('\n'))}</textarea></label><p id="sources-empty" class="muted" ${s.roots.length?'hidden':''}>尚未添加媒体来源。</p><p class="muted">留空可移除全部来源。支持 STRM、配套 NFO、图片和演员头像。</p><button class="button primary" type="submit">保存媒体来源</button><p id="sources-feedback" role="status" aria-live="polite"></p></form><button class="button" data-action="scan">${icon('scan')} 增量扫描</button> <button class="button" data-action="rescan">重读全部资料</button><div id="scan-status"></div></section>
-    <section class="settings-card"><h2>LitePan 对接</h2><p class="muted">在 LitePan 的「增强工具 → Emby 反代」中为本服务添加独立配置，保留现有 Emby 配置。STRM 需由当前 LitePan 生成，包含可识别的播放地址。</p><ol class="connect-steps"><li>将 LitePan 的 Emby 地址设置为 MAXHUB 的可达地址，例如 <code>${esc(s.public_url)}</code>。</li><li>填写下方 API Key 并测试连接。LitePan 与本服务在同一 Docker 网络时，可用容器名连接上游。</li><li>启用反代，把 LitePan 显示的反代入口填入左侧「反代播放入口」。此地址需能从播放设备访问。</li></ol><div class="key-row"><input id="api-key" type="password" readonly value="${esc(s.api_key)}" aria-label="媒体服务 API Key"><button type="button" class="button" data-action="copy-key">复制</button></div><small class="muted">API Key 供兼容的反代工具读取播放信息，请妥善保存。使用详情页的播放器按钮即可播放。</small></section></div></div>`;
-  $('#settings-form').onsubmit = async event => {
-    event.preventDefault(); const button = $('button[type=submit]',event.target); button.disabled = true;
-    try {
-      const values = Object.fromEntries(new FormData(event.target)); values.scan_interval = Number(values.scan_interval);
-      if(values.clear_strm_token)values.strm_token='';else if(!values.strm_token)delete values.strm_token;
-      delete values.clear_strm_token;
-      state.settings = await api('/api/settings', values);
-      const token=event.target.elements.strm_token;token.value='';token.placeholder=state.settings.strm_token_configured?'已保存，留空保留':'lpk_strm_…';
-      event.target.elements.clear_strm_token.checked=false;toast('设置已保存');
-    }
-    catch(error) { toast(error.message); } finally { button.disabled = false; }
+  const s=state.settings,endpoint=playbackEndpoint(s),port=endpoint?(endpoint.port||(endpoint.protocol==='https:'?'443':'80')):'';
+  $('#content').innerHTML=heading('','设置','选择外观主题，管理媒体来源与播放连接。')+`<div class="settings-grid"><section id="media-sources" class="settings-card"><h2>${icon('film')} 媒体来源 <small id="source-count" class="muted"></small></h2><p class="muted">添加 Docker 中已只读挂载的目录，读取其中的 STRM、NFO 与图片。</p><form id="sources-form" class="source-add"><label for="source-path">媒体目录</label><div class="source-add-row"><input id="source-path" name="path" type="text" placeholder="/media/movies" autocomplete="off" required><button class="button primary" type="submit">${icon('folder')} 添加来源</button></div></form><ul id="source-list" class="source-list" aria-label="已添加的媒体来源"></ul><p id="sources-empty" class="source-empty muted">尚未添加媒体来源。</p><p id="sources-feedback" role="status" aria-live="polite"></p><div class="source-scan-actions"><button class="button" data-action="scan">${icon('scan')} 增量扫描</button><button class="button" data-action="rescan">重读全部资料</button></div><details class="scan-options"><summary>自动扫描</summary><form id="scan-settings-form" class="inline-settings"><label>扫描间隔（秒）<input name="scan_interval" type="number" min="0" max="604800" value="${s.scan_interval}" required><small>设为 0 关闭定时扫描。</small></label><button class="button" type="submit">保存扫描间隔</button></form></details><div id="scan-status"></div></section><form id="settings-form" class="settings-card"><h2>${icon('play')} LitePan 播放连接</h2><p class="muted">沿用已有播放配置，需要时只调整端口。</p><label>LitePan 端口<input name="litepan_port" type="number" min="1" max="65535" step="1" value="${port}" placeholder="使用 STRM 原端口" ${endpoint?'required':'disabled'}></label>${endpoint?'':'<p class="muted">当前使用 STRM 原地址中的端口。</p>'}<button class="button primary" type="submit" ${endpoint?'':'disabled'}>保存端口 ${icon('check')}</button><p id="playback-feedback" role="status" aria-live="polite"></p></form></div>`+appearanceMarkup();
+  window.libraryThemes.forEach(theme=>{const preview=$(`[data-action="theme-choice"][data-value="${theme.id}"] .theme-preview`);['bg','panel','accent'].forEach((key,i)=>preview.style.setProperty('--preview-'+key,theme.colors[i]));});
+  $('#density').value=state.density;$('#density').onchange=event=>actions.density(event.target);
+  $('#settings-form').onsubmit=async event=>{
+    event.preventDefault();const form=event.target,button=$('button[type=submit]',form),feedback=$('#playback-feedback',form);button.disabled=true;
+    feedback.textContent='';feedback.classList.remove('error');
+    try{state.settings=await api('/api/settings',playbackPortPatch(state.settings,Number(form.elements.litepan_port.value)));feedback.textContent='播放端口已保存';}
+    catch(error){feedback.textContent=error.message;feedback.classList.add('error');}finally{button.disabled=false;}
   };
-  $('#sources-form').onsubmit = async event => {
-    event.preventDefault(); const button = $('button[type=submit]',event.target); button.disabled = true;
-    const feedback = $('#sources-feedback'); feedback.textContent = ''; feedback.classList.remove('error');
-    try {
-      const roots = new FormData(event.target).get('roots').split(/\r?\n/).map(path=>path.trim()).filter(Boolean);
-      state.settings = await api('/api/settings', {roots});
-      $('textarea',event.target).value = state.settings.roots.join('\n');
-      $('#sources-empty').hidden = state.settings.roots.length > 0;
-      state.scan = await api('/api/scan'); updateScan(); feedback.textContent = '媒体来源已保存';
-    } catch(error) { feedback.textContent = error.message; feedback.classList.add('error'); }
-    finally { button.disabled = false; }
+  $('#scan-settings-form').onsubmit=async event=>{
+    event.preventDefault();const form=event.target,button=$('button[type=submit]',form);button.disabled=true;
+    try{state.settings=await api('/api/settings',{scan_interval:Number(form.elements.scan_interval.value)});toast('扫描间隔已保存');}
+    catch(error){toast(error.message);}finally{button.disabled=false;}
   };
+  bindSourceSettings($('#media-sources'));
 }
 function updateScan() {
   const scan = state.scan, text = $('#scan-button-text');
@@ -307,12 +356,12 @@ async function copy(value) {
 const actions = {
   'nav-toggle': ()=>{state.sidebarOpen=!state.sidebarOpen;$('#app').classList.toggle('nav-open',state.sidebarOpen);if(innerWidth>760)localStorage.setItem('maxhub.sidebar',state.sidebarOpen?'open':'closed');document.querySelectorAll('[data-action="nav-toggle"]').forEach(el=>el.setAttribute('aria-expanded',state.sidebarOpen));},
   theme: ()=>window.setLibraryTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'),
-  density: ()=>{state.density=state.density==='dense'?'normal':'dense';document.body.dataset.density=state.density;localStorage.setItem('maxhub.density',state.density);},
+  'theme-choice': el=>window.setLibraryTheme(el.dataset.value),
+  density: el=>{state.density=el.value;document.body.dataset.density=state.density;localStorage.setItem('maxhub.density',state.density);},
 
   scan: async () => { state.scan = await api('/api/scan',{}); updateScan(); poll(); },
   rescan: async () => { state.scan = await api('/api/scan',{full:true}); updateScan(); poll(); },
-  filter:el=>changeBrowse({filter:el.dataset.value}),
-  layout: el => { state.layout=el.dataset.value; localStorage.setItem('maxhub.layout',state.layout); render(); },
+  layout: el => { state.layout=el.dataset.value;localStorage.setItem('maxhub.layout',state.layout);updateLayoutControls();const grid=$('.movie-grid');if(grid){grid.classList.remove('cover','poster');grid.classList.add(state.layout);grid.innerHTML=state.movies.map(card).join('');bindActions(grid);} },
   retry: () => renderResults(),
   'facet-page': el=>{state.facetPage+=Number(el.dataset.value);fetchFacets();window.scrollTo({top:0,behavior:'smooth'});},
   page:el=>changeBrowse({page:state.page+Number(el.dataset.value)}),
@@ -328,7 +377,6 @@ const actions = {
   },
   'entity-missing':()=>changeBrowse({filter:state.filter==='missing'?'':'missing'}),
   'entity-filter':el=>{const kind=el.dataset.kind,value=el.dataset.value;if(kind==='tag'&&!state.tags.includes(value)&&state.tags.length>=20){toast('最多同时选择 20 个标签');return;}changeBrowse(kind==='tag'?{tags:state.tags.includes(value)?state.tags.filter(t=>t!==value):[...state.tags,value]}:{[kind]:state[kind]===value?'':value});},
-  'copy-key': () => copy(state.settings.api_key),
 
 };
 history.scrollRestoration='manual';

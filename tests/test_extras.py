@@ -1,5 +1,6 @@
 """Synthetic portrait/subtitle providers: never connect to NAS or public services."""
 import gzip
+import base64
 import hashlib
 import http.client
 import io
@@ -119,6 +120,116 @@ class ExtrasTest(unittest.TestCase):
             self.assertFalse(self.app.portraits.status['running'])
             self.assertEqual(self.app.portraits.status['updated'], 1)
             self.assertEqual(get.call_count, 1)
+
+    def wait_portraits(self):
+        deadline = time.monotonic() + 5
+        while self.app.portraits.status['running'] and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertFalse(self.app.portraits.status['running'])
+        return self.app.portraits.status
+
+    def test_upload_validates_images_and_survives_reset_restart_and_batch_update(self):
+        before = {p.name: p.read_bytes() for p in self.media.iterdir()}
+        encoded = base64.b64encode(self.image + b'\x00' * 70000).decode()
+        result = self.request('/api/portraits/upload', {'name': '演员甲', 'image': encoded})
+        self.assertEqual(result[0], 200)
+        self.assertEqual(result[2]['portrait_source'], 'custom')
+        thumb = result[2]['thumb']
+        self.assertEqual(self.request(thumb)[1]['Content-Type'], 'image/webp')
+        restored = App(self.root / 'data', [self.media])
+        self.assertEqual(restored.portraits.decorate([{'name': '演员甲'}])[0]['thumb'], thumb)
+        for image in ('invalid base64', base64.b64encode(b'<svg/>').decode(), ''):
+            self.assertEqual(self.request('/api/portraits/upload', {'name': '演员甲', 'image': image})[0], 400)
+        self.assertEqual(self.request('/api/portraits/upload', {'name': 'unknown', 'image': encoded})[0], 400)
+        with patch.object(self.app.portraits, 'index', return_value={}):
+            with patch('maxhub.portraits.fetch', side_effect=AssertionError('custom portrait must be skipped')):
+                self.assertEqual(self.request('/api/portraits/job', {'names': ['演员甲'], 'mode': 'all'})[0], 200)
+                status = self.wait_portraits()
+                self.assertEqual((status['updated'], status['skipped']), (0, 1))
+        self.assertEqual(self.request('/api/portraits', {'name': '演员甲', 'reset': True})[0], 200)
+        self.assertIsNone(self.app.portraits.decorate([{'name': '演员甲'}])[0].get('thumb'))
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.media.iterdir()})
+
+    def test_selected_batch_can_replace_local_images_and_preserves_concurrent_custom_upload(self):
+        index = {name_key('演员乙'): 'synthetic/photo.jpg'}
+        with patch.object(self.app.portraits, 'index', return_value=index), patch('maxhub.portraits.fetch', return_value=self.image) as get:
+            self.assertEqual(self.request('/api/portraits/job', {'names': ['演员乙'], 'mode': 'all'})[0], 200)
+            self.assertEqual(self.wait_portraits()['updated'], 1)
+            self.assertEqual(get.call_count, 1)
+            self.assertIsNone(self.app.portraits.decorate([{'name': '演员甲'}])[0].get('thumb'))
+        def racing_fetch(*args):
+            self.app.portraits.upload('演员乙', base64.b64encode(self.image).decode())
+            return self.image
+        with patch.object(self.app.portraits, 'index', return_value=index), patch('maxhub.portraits.fetch', side_effect=racing_fetch):
+            self.assertEqual(self.request('/api/portraits/job', {'names': ['演员乙'], 'mode': 'all'})[0], 200)
+            self.assertEqual(self.wait_portraits()['updated'], 0)
+            self.assertEqual(self.app.portraits.decorate([{'name': '演员乙'}])[0]['portrait_source'], 'custom')
+        for payload in ({'names': []}, {'names': ['unknown']}, {'names': 'all'}, {'mode': 'invalid'}):
+            self.assertEqual(self.request('/api/portraits/job', payload)[0], 400)
+
+    def test_manual_actor_merge_unifies_views_aliases_favorites_and_rescans_without_source_edits(self):
+        (self.media / 'DEMO-002.strm').write_text('https://example.test/second.mp4')
+        (self.media / 'DEMO-002.nfo').write_text('<movie><num>DEMO-002</num><title>另一个作品</title><actor><name>演员乙</name></actor></movie>', encoding='utf-8')
+        self.app.scanner.lock.acquire(); self.app.scanner.run(force=True)
+        snapshot = {p.name: p.read_bytes() for p in self.media.iterdir()}
+        self.app.store.state(self.movie['id'], {'favorite': True, 'watched': True})
+        saved_list = self.app.store.collections.save_list('合并测试清单')
+        self.app.store.collections.include_movie(saved_list['id'], self.movie['id'], True)
+        self.request('/api/favorites/actors', {'name': '演员乙', 'favorite': True})
+        thumb = self.request('/api/portraits/upload', {'name': '演员乙', 'image': base64.b64encode(self.image).decode()})[2]['thumb']
+        values = {'target': '演员甲', 'names': ['演员甲', '演员乙']}
+        preview = self.request('/api/actors/merge', {**values, 'preview': True})
+        self.assertEqual(preview[0], 200)
+        self.assertEqual(preview[2]['movie_count'], 2)
+        self.assertEqual(self.request('/api/facets?kind=actor')[2]['total'], 2)
+        self.assertEqual(self.request('/api/actors/merge', values)[0], 200)
+        facets = self.request('/api/facets?kind=actor')[2]
+        self.assertEqual((facets['total'], facets['items'][0]['name'], facets['items'][0]['count']), (1, '演员甲', 2))
+        self.assertEqual(facets['items'][0]['thumb'], thumb)
+        for name in ['演员甲', '演员乙']:
+            entity = self.request('/api/entities?' + urlencode({'kind': 'actor', 'name': name}))[2]
+            self.assertEqual((entity['name'], entity['movie_count'], entity['resource_count']), ('演员甲', 2, 3))
+            self.assertEqual(entity['aliases'], ['演员乙'])
+            self.assertTrue(entity['favorite'])
+            for endpoint in ['/api/movies?' + urlencode({'actor': name}), '/api/movies?' + urlencode({'search': name})]:
+                self.assertEqual(self.request(endpoint)[2]['total'], 2)
+        self.assertEqual(self.request('/api/facets?' + urlencode({'kind': 'actor', 'search': '演员乙'}))[2]['items'][0]['name'], '演员甲')
+        favorites = self.request('/api/favorites/actors?' + urlencode({'search': '演员乙'}))[2]
+        self.assertEqual((favorites['total'], favorites['items'][0]['count']), (1, 2))
+        detail = self.request('/api/movies/' + self.movie['id'])[2]
+        self.assertEqual(len(detail['actors']), 1)
+        self.assertTrue(detail['favorite'] and detail['watched'])
+        self.assertEqual(self.app.store.collections.get_list(saved_list['id'])['count'], 1)
+        self.assertEqual(self.request('/api/assets/' + self.movie['id'] + '/actor/0')[0], 200)
+        self.app.scanner.lock.acquire(); self.app.scanner.run(force=True)
+        restored = App(self.root / 'data', [self.media])
+        self.assertEqual(restored.store.catalog.facets('actor')['total'], 1)
+        self.assertEqual(restored.store.actors.aliases('演员甲'), ['演员乙'])
+        self.assertEqual(restored.store.movie(self.movie['id'])['actors'][0]['name'], '演员甲')
+        self.assertEqual(snapshot, {p.name: p.read_bytes() for p in self.media.iterdir()})
+
+    def test_merge_chains_keep_primary_portrait_and_invalid_merges_are_atomic(self):
+        with self.app.store.connect() as db:
+            original = db.execute('SELECT metadata FROM movies WHERE id=?', (self.movie['id'],)).fetchone()[0]
+        self.app.portraits.upload('演员甲', base64.b64encode(self.image).decode())
+        primary = self.app.portraits.decorate([{'name': '演员甲'}])[0]['thumb']
+        output = io.BytesIO(); Image.new('RGB', (40, 60), 'red').save(output, 'PNG')
+        self.app.portraits.upload('演员乙', base64.b64encode(output.getvalue()).decode())
+        for payload in ({'target': '演员甲', 'names': ['unknown']}, {'target': '演员甲', 'names': ['演员甲']},
+                        {'target': '演员甲', 'names': ['演员乙'], 'preview': 'true'}):
+            self.assertEqual(self.request('/api/actors/merge', payload)[0], 400)
+            self.assertEqual(self.app.store.catalog.facets('actor')['total'], 2)
+        self.assertEqual(self.request('/api/actors/merge', {'target': '演员甲', 'names': ['演员乙']})[0], 200)
+        self.assertEqual(self.app.portraits.decorate([{'name': '演员甲'}])[0]['thumb'], primary)
+        (self.media / 'DEMO-003.strm').write_text('https://example.test/third.mp4')
+        (self.media / 'DEMO-003.nfo').write_text('<movie><num>DEMO-003</num><title>第三个作品</title><actor><name>演员丙</name></actor></movie>', encoding='utf-8')
+        self.app.scanner.lock.acquire(); self.app.scanner.run(force=True)
+        self.assertEqual(self.request('/api/actors/merge', {'target': '演员丙', 'names': ['演员乙']})[0], 200)
+        self.assertEqual(self.app.store.actors.aliases('演员丙'), ['演员乙', '演员甲'])
+        self.assertEqual(self.app.store.actors.resolve('演员乙'), '演员丙')
+        self.assertEqual(self.app.store.catalog.facets('actor')['total'], 1)
+        with self.app.store.connect() as db:
+            self.assertEqual(db.execute('SELECT metadata FROM movies WHERE id=?', (self.movie['id'],)).fetchone()[0], original)
 
     def test_both_subtitle_providers_and_persistent_resource_selection(self):
         endpoint = '/api/movies/'+self.movie['id']+'/subtitles'

@@ -17,3 +17,11 @@
 字幕：`GET /api/subtitles/search?source=xunlei|subtitlecat&q=...&offset=0` 每页六项，offset 以六递增、最多60项；`GET /api/subtitles/files?source=...&id=...` 取得可选语言。`GET /api/movies/{id}/subtitles?resource_id=...` 返回该资源的已缓存字幕、selected 和 delay。POST 同一路径提交 `{resource_id,source,id,index}` 下载并选择，或 `{resource_id,saved_id,delay}` 选择缓存／调整偏移，或 `{resource_id,off:true}` 关闭。只允许本影片的资源与字幕。
 
 字幕响应的 `url` 是同源 WebVTT，`download` 返回原始格式的附件。新增数据表 actor_portraits、resource_subtitles、selected_subtitles，不修改原电影/资源/收藏/密钥。来源下载固定 HTTPS 主机，逐跳验证且限制体积，不接受任意文件地址。
+
+
+## 演员管理扩展
+
+- `POST /api/portraits/job`：`{mode:"missing"|"all",names?:[姓名]}`。省略 names 处理全部演员，指定时为1–100位；custom头像不会被批量覆盖。`{cancel:true}` 停止。GET同一路径返回running、processed、updated、skipped、missing与最多20条errors。
+- `POST /api/portraits/upload`：`{name,image}`，image为不带data前缀的Base64。只接受JPEG/PNG/WebP，最多6MiB与1200万像素；上传端点请求体上限9MiB，其余JSON端点仍为64KiB。返回同源WebP地址与`portrait_source:"custom"`。
+- `POST /api/actors/merge`：`{target,names:[姓名],preview:true}`只预览主姓名、待合并姓名与去重影片数；省略preview或传false执行原子合并。需至少两个不同的现有演员组，一次names最多100项。影片索引、收藏和覆盖头像归于主姓名，源metadata/媒体不改写。
+- 演员entity新增`aliases`，`portrait_source`为Gfriends或custom；旧演员名筛选/资料链接自动解析为主姓名，别名可搜索。新增持久表`actor_aliases(alias,canonical,added)`，`actor_portraits`新增source字段，旧缓存按Gfriends迁移。备份应保留整个/data。
