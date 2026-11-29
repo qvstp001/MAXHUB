@@ -41,6 +41,9 @@ class Collections:
         if type(favorite) is not bool:
             raise ValueError('favorite 必须为布尔值')
         with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            from .actors import resolve
+            name = resolve(db, name)
             if favorite:
                 if not db.execute("SELECT 1 FROM facets f WHERE kind='actor' AND name=? AND EXISTS "
                                   '(SELECT 1 FROM resources r WHERE r.movie_id=f.movie_id)', (name,)).fetchone():
@@ -51,6 +54,7 @@ class Collections:
         return dict(name=name, favorite=favorite)
 
     def is_favorite_actor(self, name):
+        name = self.store.actors.resolve(name)
         with self.store.connect() as db:
             return bool(db.execute('SELECT 1 FROM favorite_actors WHERE name=?', (name,)).fetchone())
 
@@ -59,8 +63,8 @@ class Collections:
         with self.store.connect() as db:
             db.create_function('casefold', 1, str.casefold, deterministic=True)
             db.execute('BEGIN')
-            source = ' FROM favorite_actors a WHERE instr(casefold(a.name),?)>0'
-            params = [search.strip().casefold()]
+            source = ' FROM favorite_actors a WHERE (instr(casefold(a.name),?)>0 OR EXISTS (SELECT 1 FROM actor_aliases aliases WHERE aliases.canonical=a.name AND instr(casefold(aliases.alias),?)>0))'
+            params = [search.strip().casefold(),search.strip().casefold()]
             total = db.execute('SELECT count(*)' + source, params).fetchone()[0]
             page = min(page, max(1, (total + limit - 1) // limit))
             rows = db.execute('SELECT a.name,(SELECT count(*) FROM facets f WHERE f.kind=\'actor\' '

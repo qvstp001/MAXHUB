@@ -32,7 +32,10 @@ def synthetic_art(media):
 
 
 def main():
-    root = Path(__file__).resolve().parent.parent / '.test-data' / 'desktop-profiles'
+    fixture_name = os.getenv('MAXHUB_FIXTURE_NAME', 'desktop-profiles')
+    if not fixture_name or any(c in fixture_name for c in '/\\:') or fixture_name in ('.', '..'):
+        raise ValueError('Invalid fixture name')
+    root = Path(__file__).resolve().parent.parent / '.test-data' / fixture_name
     media = root / 'media'
     media.mkdir(parents=True, exist_ok=True)
     synthetic_art(media)
@@ -67,8 +70,9 @@ def main():
     app.scanner.run(force=True)
     if app.scanner.status['errors']:
         raise RuntimeError(app.scanner.status['errors'])
-    server = make_server(app, '127.0.0.1', 18099)
-    print('Desktop fixture ready: http://127.0.0.1:18099', flush=True)
+    server = make_server(app, '127.0.0.1', int(os.getenv('MAXHUB_FIXTURE_PORT', '18099')))
+    app.store.put({'public_url': f'http://127.0.0.1:{server.server_port}'})
+    print(f'Desktop fixture ready: http://127.0.0.1:{server.server_port}', flush=True)
     try:
         server.serve_forever()
     finally:

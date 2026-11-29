@@ -11,7 +11,7 @@
 
 - 按演员、厂商、标签和目录浏览；支持搜索、组合筛选、分页与横竖封面。
 - 演员与厂商资料页、演员收藏、自定义影片清单。
-- 本地海报、剧照、演员头像及按需缩略图缓存；支持手动获取 Gfriends 演员头像和补全缺失头像。
+- 本地海报、剧照、演员头像及按需缩略图缓存；支持批量刮削 Gfriends 演员头像、本机上传自定义头像和手动合并演员别名。
 - 迅雷、SubtitleCat 字幕搜索、按语言缓存和下载，网页原生字幕及时间偏移。
 - 多个 STRM 资源按影片归并，增量扫描与定时扫描。
 - LitePan 所需的 Emby 接口、签名 302 播放链接、网页原生播放、PotPlayer、mpv 和 M3U。
@@ -55,7 +55,7 @@ docker compose -f compose.ghcr.yaml pull
 docker compose -f compose.ghcr.yaml up -d
 ```
 
-打开 `.env` 中的 `PUBLIC_URL`。首次使用在「设置 → 媒体来源」添加容器内的目录，每行一个；留空保存可移除全部来源。飞牛 Docker 的 Compose 项目也可使用同一份配置。端口被占用时，同时修改 `MAXHUB_PORT` 和 `PUBLIC_URL`。
+打开 `.env` 中的 `PUBLIC_URL`。首次使用在「设置 → 媒体来源」输入容器内的目录并点击「添加来源」；已有来源可逐项移除。飞牛 Docker 的 Compose 项目也可使用同一份配置。端口被占用时，同时修改 `MAXHUB_PORT` 和 `PUBLIC_URL`。
 
 Compose 默认只挂载数据卷。添加媒体前，在飞牛容器配置中增加只读文件夹挂载，或启用 Compose 中注释的 `MEDIA_PATH:/media:ro` 行，再在网页填写 `/media`；也可挂载为 `/movies` 等其它路径并填写对应路径。网页不会创建宿主机挂载。
 

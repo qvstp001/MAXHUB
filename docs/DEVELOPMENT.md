@@ -107,6 +107,8 @@ node tests/desktop_sources.cjs
 node tests/desktop_playback.cjs
 node tests/desktop_extras.cjs
 node tests/desktop_detail_layout.cjs
+node tests/desktop_appearance.cjs
+node tests/desktop_actors.cjs
 ```
 
 Linux/macOS 可用 `NODE_PATH="$PWD/.test-data/browser-tools/node_modules"`；未安装 Edge 时，通过本地 Playwright CLI `node .test-data/browser-tools/node_modules/playwright/cli.js install chromium` 安装测试浏览器，并清除 `PLAYWRIGHT_BROWSER_CHANNEL`。脚本仅使用 1440 × 1000、1100 × 800 桌面窗口，地址默认 `http://127.0.0.1:18099`，可用 `MAXHUB_TEST_URL` 指定。失败截图在 `artifacts/`，不用提交。
@@ -158,3 +160,9 @@ NAS 部署读 README。升级前停止容器并备份整个数据卷；固定版
 头像和字幕分别位于 `maxhub/portraits.py`、`maxhub/subtitles.py`，共享有大小、时间和并发限制的 `remote.py`。文本字幕转换使用保留自归档 Peach 的 `texttracks.py`。无 httpx/BeautifulSoup/FFmpeg 运行依赖。`web/portraits.js` 与 `web/subtitles.js` 管理桌面控件及异步失效。`test_extras.py` 使用虚构提供商；`desktop_extras.cjs` 使用虚构网络响应和合成视频检查真实 WebVTT 字幕轨，不连接源站或 NAS。实际公网接口诊断与自动回归分开。来源约定见 [SOURCES.md](SOURCES.md)。
 
 详情布局专项 `desktop_detail_layout.cjs` 覆盖1440/1100明暗主题、长标题、空封面、不可用资源、首屏播放按钮和目录折叠。`desktop_fixture.py` 以Pillow生成几何图形封面和头像用于视觉验收，均为测试数据，未引入运行资产或新依赖。
+
+外观专项 `desktop_appearance.cjs` 覆盖1440/1100首页控件精简、横幅/海报图片及比例切换、不重复查询列表、刷新恢复、九个主题选项、键盘选择、系统明暗变化和密度保存。主题预览通过 DOM 样式属性设置，不放宽页面的 CSP；检查浏览器控制台与 API 零写入。
+
+设置专项 `desktop_sources.cjs` 覆盖1440/1100媒体来源添加、移除、重复、无效路径与刷新恢复，以及直连/反代端口更新、IPv6/路径保留、令牌继续替换和签名302。只使用虚构目录与STRM，不连接LitePan；新界面沿用原设置API，未改变服务或数据库。
+
+演员管理 `desktop_actors.cjs` 自动启动两套独立虚构服务/数据库并清理进程，不依赖已运行的18099服务；本机Python默认使用.venv，可用MAXHUB_PYTHON指定。覆盖1440/1100批量选择/停止/明细、真实上传/错误图片、真实合并预览与确认、头像/收藏/别名及重扫；Gfriends批量传输模拟，不访问公网。持久别名表与原始metadata分离，扫描重建索引时通过actor_aliases归一化；上传经Pillow验证后写/data/portraits。

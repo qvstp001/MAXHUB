@@ -1,14 +1,20 @@
 """Small, rebuildable browse index. Source metadata and personal state stay in Store."""
 import json
 from pathlib import Path
+from .actors import actors_for
 
 
 def index_movie(db, movie_id, metadata):
+    original_actors = metadata['actors']
+    metadata = {**metadata, 'actors': actors_for(db, original_actors)}
     card = {key: metadata[key] for key in
             ('code', 'title', 'date', 'year', 'score', 'studio', 'poster', 'cover')}
     card['actors'] = [{'name': a['name']} for a in metadata['actors'][:2]]
     search = '\n'.join(str(metadata.get(k, '')) for k in ('code', 'title', 'studio', 'series'))
     search += '\n' + '\n'.join(metadata['tags'] + [a['name'] for a in metadata['actors']])
+    search += '\n' + '\n'.join(a['name'] for a in original_actors)
+    for actor in metadata['actors']:
+        search += '\n' + '\n'.join(r['alias'] for r in db.execute('SELECT alias FROM actor_aliases WHERE canonical=?', (actor['name'],)))
     db.execute('INSERT OR REPLACE INTO catalog(movie_id,card,search,code,date,score,title,added) '
                'VALUES (?,?,?,?,?,?,?,(SELECT added FROM movies WHERE id=?))',
                (movie_id, json.dumps(card, ensure_ascii=False), search.casefold(),
@@ -85,6 +91,8 @@ class Catalog:
         if type(recursive) is not bool:
             raise ValueError('目录递归选项必须为布尔值')
         tags = [tag] if isinstance(tag, str) else tag
+        if actor:
+            actor = self.store.actors.resolve(actor)
         if not isinstance(tags, (list, tuple)) or len(tags) > 20 or any(not isinstance(t, str) for t in tags):
             raise ValueError('一次最多选择 20 个影片标签')
         clauses = ['EXISTS (SELECT 1 FROM resources r WHERE r.movie_id=c.movie_id)']
@@ -143,9 +151,10 @@ class Catalog:
         with self.store.connect() as db:
             db.create_function('casefold', 1, str.casefold, deterministic=True)
             db.execute('BEGIN')
-            source = (' FROM facets f WHERE f.kind=? AND instr(casefold(f.name),?)>0 AND EXISTS '
+            source = (" FROM facets f WHERE f.kind=? AND (instr(casefold(f.name),?)>0 OR (f.kind='actor' AND EXISTS "
+                      '(SELECT 1 FROM actor_aliases a WHERE a.canonical=f.name AND instr(casefold(a.alias),?)>0))) AND EXISTS '
                       '(SELECT 1 FROM resources r WHERE r.movie_id=f.movie_id)')
-            params = (kind, search.strip().casefold())
+            params = (kind, search.strip().casefold(), search.strip().casefold())
             total = db.execute('SELECT count(DISTINCT f.name)' + source, params).fetchone()[0]
             page = min(page, max(1, (total + limit - 1) // limit))
             rows = db.execute('SELECT f.name,count(*) count,'
@@ -199,6 +208,8 @@ class Catalog:
         if kind not in ('actor', 'studio') or not isinstance(name, str) or not name.strip():
             raise ValueError('请选择有效的演员或厂商')
         name = name.strip()
+        if kind == 'actor':
+            name = self.store.actors.resolve(name)
         scope = (' FROM facets focus JOIN catalog c ON c.movie_id=focus.movie_id '
                  'WHERE focus.kind=? AND focus.name=? AND EXISTS '
                  '(SELECT 1 FROM resources r WHERE r.movie_id=c.movie_id)')

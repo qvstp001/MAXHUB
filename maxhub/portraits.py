@@ -1,5 +1,7 @@
 """Manual Gfriends portraits in /data; source media and NFO remain untouched."""
 import hashlib
+import base64
+import binascii
 import io
 import json
 import os
@@ -14,6 +16,7 @@ from urllib.parse import quote, unquote, urlsplit
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .remote import RemoteError, fetch, https_url
+from .actors import resolve
 
 BASE = 'https://raw.githubusercontent.com/gfriends/gfriends/master/'
 
@@ -45,19 +48,22 @@ class Portraits:
         self.status = dict(running=False, processed=0, updated=0, missing=0, errors=[])
         with store.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS actor_portraits (name TEXT PRIMARY KEY,file TEXT NOT NULL,updated REAL NOT NULL)')
+            if 'source' not in {r['name'] for r in db.execute('PRAGMA table_info(actor_portraits)')}:
+                db.execute("ALTER TABLE actor_portraits ADD COLUMN source TEXT NOT NULL DEFAULT 'Gfriends'")
 
     def decorate(self, rows):
         names = list(dict.fromkeys(row['name'] for row in rows))
         if not names:
             return rows
         with self.store.connect() as db:
-            cached = {r['name']: r['file'] for r in db.execute('SELECT name,file FROM actor_portraits WHERE name IN ('
+            cached = {r['name']: r for r in db.execute('SELECT name,file,source FROM actor_portraits WHERE name IN ('
                       + ','.join('?' for _ in names) + ')', names)}
         for row in rows:
-            file = cached.get(row['name'])
+            record = cached.get(row['name'])
+            file = record['file'] if record else None
             if file and (self.directory / file).is_file():
                 row['thumb'] = '/api/portraits/' + file
-                row['portrait_source'] = 'Gfriends'
+                row['portrait_source'] = record['source']
         return rows
 
     def known(self, name):
@@ -65,6 +71,7 @@ class Portraits:
             raise ValueError('请选择有效的演员')
         name = name.strip()
         with self.store.connect() as db:
+            name = resolve(db, name)
             if not db.execute("SELECT 1 FROM facets WHERE kind='actor' AND name=? LIMIT 1", (name,)).fetchone():
                 raise ValueError('本地媒体库中未找到此演员')
         return name
@@ -106,24 +113,46 @@ class Portraits:
                 self.index_mtime = path.stat().st_mtime_ns
             return self.cached_index
 
-    def acquire(self, name, query=''):
+    def acquire(self, name, query='', batch=False):
         name = self.known(name)
+        with self.store.connect() as db:
+            before = db.execute('SELECT * FROM actor_portraits WHERE name=?', (name,)).fetchone()
+            before = tuple(before) if before else None
         query = query.strip() if isinstance(query, str) else ''
         if len(query) > 200:
             raise ValueError('匹配姓名过长')
-        file = self.index().get(name_key(query or name))
+        index = self.index()
+        candidates = [query] if query else [name, *self.store.actors.aliases(name)]
+        file = next((index[name_key(candidate)] for candidate in candidates if name_key(candidate) in index), None)
         if not file:
             raise ValueError('Gfriends 未匹配到头像，可尝试日文名或其它艺名')
         raw = fetch(BASE + 'Content/' + file, provider_url, 8 * 1024 * 1024)
+        return self.save_image(name, raw, 'Gfriends', before if batch else None, batch)
+
+    def upload(self, name, encoded):
+        name = self.known(name)
+        if not isinstance(encoded, str) or len(encoded) > 8 * 1024 * 1024:
+            raise ValueError('头像文件不能超过 6 MiB')
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError('头像上传内容无效') from None
+        if not raw or len(raw) > 6 * 1024 * 1024:
+            raise ValueError('头像文件不能超过 6 MiB')
+        return self.save_image(name, raw, 'custom')
+
+    def save_image(self, name, raw, source, before=None, batch=False):
         try:
             with Image.open(io.BytesIO(raw)) as original:
+                if original.format not in ('JPEG', 'PNG', 'WEBP'):
+                    raise ValueError('请选择 JPEG、PNG 或 WebP 图片')
                 if original.width * original.height > 12_000_000:
                     raise ValueError('头像分辨率过大')
                 original.draft('RGB', (512, 768))
                 image = ImageOps.exif_transpose(original)
                 image.thumbnail((512, 768))
                 output = io.BytesIO()
-                image.convert('RGB').save(output, 'WEBP', quality=85)
+                image.convert('RGBA' if source == 'custom' and 'A' in image.getbands() else 'RGB').save(output, 'WEBP', quality=85)
                 data = output.getvalue()
         except (OSError, UnidentifiedImageError, Image.DecompressionBombError):
             raise ValueError('头像文件无法读取') from None
@@ -137,32 +166,46 @@ class Portraits:
             finally:
                 temporary.unlink(missing_ok=True)
         with self.store.connect() as db:
-            db.execute('INSERT OR REPLACE INTO actor_portraits VALUES (?,?,?)', (name, file, time.time()))
+            db.execute('BEGIN IMMEDIATE')
+            name = resolve(db, name)
+            current = db.execute('SELECT * FROM actor_portraits WHERE name=?', (name,)).fetchone()
+            if batch and ((tuple(current) if current else None) != before or (current and current['source'] == 'custom')):
+                raise ValueError('头像已被手动更新，跳过覆盖')
+            db.execute('INSERT OR REPLACE INTO actor_portraits(name,file,updated,source) VALUES (?,?,?,?)', (name, file, time.time(), source))
         return self.decorate([{'name': name}])[0]
 
     def reset(self, name):
         name = self.known(name)
         with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            name = resolve(db, name)
             db.execute('DELETE FROM actor_portraits WHERE name=?', (name,))
         return {'name': name, 'reset': True}
 
-    def start(self):
+    def start(self, names=None, mode='missing'):
+        if mode not in ('missing', 'all'):
+            raise ValueError('无效的批量头像模式')
+        if names is not None:
+            if not isinstance(names, list) or not 1 <= len(names) <= 100:
+                raise ValueError('一次请选择 1–100 个演员')
+            names = list(dict.fromkeys(self.known(name) for name in names))
         if not self.worker_lock.acquire(blocking=False):
             raise ValueError('头像补全正在进行')
         self.cancelled.clear()
-        self.status = dict(running=True, processed=0, updated=0, missing=0, errors=[])
-        threading.Thread(target=self.run, daemon=True).start()
+        self.status = dict(running=True, processed=0, updated=0, missing=0, skipped=0, errors=[])
+        threading.Thread(target=self.run, args=(names, mode), daemon=True).start()
         return self.status.copy()
 
-    def run(self):
+    def run(self, names=None, mode='missing'):
         try:
             self.index()
             after = ''
             while not self.cancelled.is_set():
                 with self.store.connect() as db:
-                    rows = db.execute("SELECT f.name FROM facets f WHERE f.kind='actor' AND f.name>? "
+                    selection = '' if names is None else ' AND f.name IN (' + ','.join('?' for _ in names) + ')'
+                    rows = db.execute("SELECT f.name,max(f.thumb IS NOT NULL) local FROM facets f WHERE f.kind='actor' AND f.name>? "
                         "AND EXISTS (SELECT 1 FROM resources r WHERE r.movie_id=f.movie_id) GROUP BY f.name "
-                        "HAVING max(f.thumb IS NOT NULL)=0 ORDER BY f.name LIMIT 100", (after,)).fetchall()
+                        + 'HAVING 1=1' + selection + ' ORDER BY f.name LIMIT 100', [after, *(names or [])]).fetchall()
                 rows = self.decorate([dict(row) for row in rows])
                 if not rows:
                     break
@@ -170,10 +213,12 @@ class Portraits:
                     if self.cancelled.is_set():
                         break
                     after = row['name']
-                    if row.get('thumb'):
+                    if row.get('portrait_source') == 'custom' or (mode == 'missing' and (row.get('thumb') or row['local'])):
+                        self.status['skipped'] += 1
+                        self.status['processed'] += 1
                         continue
                     try:
-                        self.acquire(after)
+                        self.acquire(after, batch=True)
                         self.status['updated'] += 1
                     except ValueError as error:
                         self.status['missing'] += 1
