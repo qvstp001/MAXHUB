@@ -268,20 +268,18 @@ function appearanceMarkup() {
   return `<section id="appearance" class="settings-card appearance-card" aria-labelledby="appearance-title"><div class="appearance-heading"><div><h2 id="appearance-title">外观与主题</h2><p class="muted">选择适合你的配色。点击即生效，自动保存在当前浏览器。</p></div><label class="density-setting">卡片密度<select id="density" aria-label="卡片密度"><option value="normal">舒适</option><option value="dense">紧凑</option></select></label></div><div class="theme-grid" role="group" aria-label="选择主题">${window.libraryThemes.map(theme=>`<button type="button" class="theme-option" data-action="theme-choice" data-value="${theme.id}" aria-pressed="${window.getLibraryTheme()===theme.id}"><span class="theme-preview" aria-hidden="true"><span class="theme-preview-nav"></span><span class="theme-preview-content"><i></i><span><i></i><i></i><i></i></span></span></span><span class="theme-option-label"><strong>${theme.name}</strong><span class="theme-check" aria-hidden="true">${icon('check')}</span></span><small>${theme.note}</small></button>`).join('')}</div></section>`;
 }
 function playbackEndpoint(settings) {
-  const value=settings.playback_mode==='proxy'?settings.proxy_url:(settings.rewrite_to||settings.strm_token_origin);
+  const value=settings.playback_mode==='proxy'?settings.proxy_url:'';
   return value?new URL(value):null;
 }
-function playbackPortPatch(settings,port) {
+function playbackConnectionPatch(address,port) {
+  address=address.trim();
+  if(!address&&!port)return {playback_mode:'direct',proxy_url:'',rewrite_from:'',rewrite_to:'',strm_token_origin:'',strm_token:''};
   if(!Number.isInteger(port)||port<1||port>65535)throw new Error('端口应为 1–65535 的整数');
-  const endpoint=playbackEndpoint(settings);
-  if(!endpoint)throw new Error('当前播放使用 STRM 原地址，尚未配置固定的 LitePan 入口');
-  const before=endpoint.origin;
-  if(port===Number(endpoint.port||(endpoint.protocol==='https:'?443:80)))return {};
+  let endpoint;
+  try{endpoint=new URL(address);}catch{throw new Error('请输入完整的 HTTP(S) 反代地址');}
+  if(!['http:','https:'].includes(endpoint.protocol)||!endpoint.hostname||endpoint.username||endpoint.password||endpoint.search||endpoint.hash||/\s/.test(address))throw new Error('请输入完整的 HTTP(S) 反代地址，不能带账号、查询参数或片段');
   endpoint.port=String(port);
-  if(settings.playback_mode==='proxy')return {proxy_url:endpoint.href};
-  const patch={rewrite_from:settings.rewrite_from||before,rewrite_to:endpoint.href};
-  if(settings.strm_token_origin&&new URL(settings.strm_token_origin).origin===before)patch.strm_token_origin=endpoint.origin;
-  return patch;
+  return {playback_mode:'proxy',proxy_url:endpoint.href,rewrite_from:'',rewrite_to:'',strm_token_origin:'',strm_token:''};
 }
 function bindSourceSettings(card) {
   const form=$('#sources-form',card),input=$('#source-path',card),list=$('#source-list',card),feedback=$('#sources-feedback',card);
@@ -317,13 +315,19 @@ function bindSourceSettings(card) {
 }
 function renderSettings() {
   const s=state.settings,endpoint=playbackEndpoint(s),port=endpoint?(endpoint.port||(endpoint.protocol==='https:'?'443':'80')):'';
-  $('#content').innerHTML=heading('','设置','选择外观主题，管理媒体来源与播放连接。')+`<div class="settings-grid"><section id="media-sources" class="settings-card"><h2>${icon('film')} 媒体来源 <small id="source-count" class="muted"></small></h2><p class="muted">添加 Docker 中已只读挂载的目录，读取其中的 STRM、NFO 与图片。</p><form id="sources-form" class="source-add"><label for="source-path">媒体目录</label><div class="source-add-row"><input id="source-path" name="path" type="text" placeholder="/media/movies" autocomplete="off" required><button class="button primary" type="submit">${icon('folder')} 添加来源</button></div></form><ul id="source-list" class="source-list" aria-label="已添加的媒体来源"></ul><p id="sources-empty" class="source-empty muted">尚未添加媒体来源。</p><p id="sources-feedback" role="status" aria-live="polite"></p><div class="source-scan-actions"><button class="button" data-action="scan">${icon('scan')} 增量扫描</button><button class="button" data-action="rescan">重读全部资料</button></div><details class="scan-options"><summary>自动扫描</summary><form id="scan-settings-form" class="inline-settings"><label>扫描间隔（秒）<input name="scan_interval" type="number" min="0" max="604800" value="${s.scan_interval}" required><small>设为 0 关闭定时扫描。</small></label><button class="button" type="submit">保存扫描间隔</button></form></details><div id="scan-status"></div></section><form id="settings-form" class="settings-card"><h2>${icon('play')} LitePan 播放连接</h2><p class="muted">沿用已有播放配置，需要时只调整端口。</p><label>LitePan 端口<input name="litepan_port" type="number" min="1" max="65535" step="1" value="${port}" placeholder="使用 STRM 原端口" ${endpoint?'required':'disabled'}></label>${endpoint?'':'<p class="muted">当前使用 STRM 原地址中的端口。</p>'}<button class="button primary" type="submit" ${endpoint?'':'disabled'}>保存端口 ${icon('check')}</button><p id="playback-feedback" role="status" aria-live="polite"></p></form></div>`+appearanceMarkup();
+  $('#content').innerHTML=heading('','设置','选择外观主题，管理媒体来源与播放连接。')+`<div class="settings-grid"><section id="media-sources" class="settings-card"><h2>${icon('film')} 媒体来源 <small id="source-count" class="muted"></small></h2><p class="muted">添加 Docker 中已只读挂载的目录，读取其中的 STRM、NFO 与图片。</p><form id="sources-form" class="source-add"><label for="source-path">媒体目录</label><div class="source-add-row"><input id="source-path" name="path" type="text" placeholder="/media/movies" autocomplete="off" required><button class="button primary" type="submit">${icon('folder')} 添加来源</button></div></form><ul id="source-list" class="source-list" aria-label="已添加的媒体来源"></ul><p id="sources-empty" class="source-empty muted">尚未添加媒体来源。</p><p id="sources-feedback" role="status" aria-live="polite"></p><div class="source-scan-actions"><button class="button" data-action="scan">${icon('scan')} 增量扫描</button><button class="button" data-action="rescan">重读全部资料</button></div><details class="scan-options"><summary>自动扫描</summary><form id="scan-settings-form" class="inline-settings"><label>扫描间隔（秒）<input name="scan_interval" type="number" min="0" max="604800" value="${s.scan_interval}" required><small>设为 0 关闭定时扫描。</small></label><button class="button" type="submit">保存扫描间隔</button></form></details><div id="scan-status"></div></section><form id="settings-form" class="settings-card"><h2>${icon('play')} 通用 Emby302 反代</h2><p class="muted">填写播放器可访问的反代入口，适用于提供 Emby302 兼容接口的反代项目。</p><label>Emby302 地址<input name="proxy_address" aria-label="Emby302 地址" type="text" value="${esc(endpoint?endpoint.href:'')}" placeholder="http://192.168.1.10" autocomplete="off"><small>包含 http:// 或 https://，可带路径；地址自带端口时以下方端口为准。</small></label><label>反代端口<input name="proxy_port" type="number" min="1" max="65535" step="1" value="${port}" placeholder="例如 11510"></label><p class="muted">保存后使用新反代，并清除旧地址替换与播放令牌。两项留空保存，恢复 STRM 原地址。</p><p class="muted">未保存时继续沿用原播放配置。</p><button class="button primary" type="submit">保存播放连接 ${icon('check')}</button><p id="playback-feedback" role="status" aria-live="polite"></p></form></div>`+appearanceMarkup();
   window.libraryThemes.forEach(theme=>{const preview=$(`[data-action="theme-choice"][data-value="${theme.id}"] .theme-preview`);['bg','panel','accent'].forEach((key,i)=>preview.style.setProperty('--preview-'+key,theme.colors[i]));});
   $('#density').value=state.density;$('#density').onchange=event=>actions.density(event.target);
   $('#settings-form').onsubmit=async event=>{
     event.preventDefault();const form=event.target,button=$('button[type=submit]',form),feedback=$('#playback-feedback',form);button.disabled=true;
     feedback.textContent='';feedback.classList.remove('error');
-    try{state.settings=await api('/api/settings',playbackPortPatch(state.settings,Number(form.elements.litepan_port.value)));feedback.textContent='播放端口已保存';}
+    try{
+      state.settings=await api('/api/settings',playbackConnectionPatch(form.elements.proxy_address.value,Number(form.elements.proxy_port.value)));
+      const saved=playbackEndpoint(state.settings);
+      form.elements.proxy_address.value=saved?saved.href:'';
+      form.elements.proxy_port.value=saved?(saved.port||(saved.protocol==='https:'?'443':'80')):'';
+      feedback.textContent=saved?'播放连接已保存':'已恢复 STRM 原地址';
+    }
     catch(error){feedback.textContent=error.message;feedback.classList.add('error');}finally{button.disabled=false;}
   };
   $('#scan-settings-form').onsubmit=async event=>{

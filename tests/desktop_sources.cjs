@@ -35,7 +35,8 @@ const path=require('node:path');
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
         assert.equal(await input.inputValue(),'draft-before-scan-status');
         assert.equal(await page.locator('#sources-form textarea').count(),0);
-        assert.equal(await page.locator('#settings-form input').count(),1);
+        assert.equal(await page.locator('#settings-form input').count(),2);
+        assert.equal((await get()).strm_token_configured,true); // Opening settings keeps legacy playback intact.
         assert.equal(await page.locator('[name=strm_token],#api-key,[name=playback_mode],[name=proxy_url],[name=public_url]').count(),0);
         const add=async value=>{
           await input.fill(value);
@@ -59,40 +60,78 @@ const path=require('node:path');
         await page.waitForFunction(async()=>!(await (await fetch('/api/scan')).json()).running);
         let movies=await (await page.request.get(base+'/api/movies?search=DESK-000')).json();
         assert.equal(movies.total,1);
-        const port=page.getByLabel('LitePan 端口',{exact:true});
-        const savePort=async value=>{
-          await port.fill(value);
-          const [response]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/settings'&&r.request().method()==='POST'),page.getByRole('button',{name:'保存端口',exact:true}).click()]);
-          assert.equal(response.status(),200);await page.getByText('播放端口已保存',{exact:true}).waitFor();return response.json();
+        const port=page.getByLabel('反代端口',{exact:true}),address=page.getByLabel('Emby302 地址',{exact:true});
+        const saveButton=page.getByRole('button',{name:'保存播放连接',exact:true});
+        const saveConnection=async (value,number)=>{
+          await address.fill(value);await port.fill(number);
+          const [response]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/settings'&&r.request().method()==='POST'),saveButton.click()]);
+          assert.equal(response.status(),200);return response.json();
         };
-        let settings=await savePort('8443');
-        assert.deepEqual(patches.at(-1),{rewrite_from:'https://example.test',rewrite_to:'https://example.test:8443/',strm_token_origin:'https://example.test:8443'});
-        assert.equal(settings.strm_token_configured,true);assert.equal(settings.public_url,original.public_url);
-        assert.equal(settings.proxy_url,original.proxy_url);assert.equal(settings.playback_mode,'direct');assert.equal(settings.api_key,original.api_key);
-        assert(!JSON.stringify(settings).includes(token));
+        assert.equal(await address.inputValue(),'');assert.equal(await port.isDisabled(),false);
+        let settings=await saveConnection('http://proxy.example:5211','11510');
+        await page.getByText('播放连接已保存',{exact:true}).waitFor();
+        assert.deepEqual(patches.at(-1),{playback_mode:'proxy',proxy_url:'http://proxy.example:11510/',rewrite_from:'',rewrite_to:'',strm_token_origin:'',strm_token:''});
+        assert.equal(settings.strm_token_configured,false);assert.equal(settings.public_url,original.public_url);
+        assert.equal(settings.api_key,original.api_key);assert.equal(settings.playback_mode,'proxy');
         const movie=await (await page.request.get(base+'/api/movies/'+movies.items[0].id)).json();
         const resource=movie.resources.find(r=>r.name==='DESK-000-CD1.strm');
-        const played=await page.request.post(base+'/api/movies/'+movies.items[0].id+'/play',{data:{resource_id:resource.id}});
-        assert.equal(played.status(),200);const links=await played.json(),url=new URL(links.url);
+        const play=async()=>{
+          const response=await page.request.post(base+'/api/movies/'+movie.id+'/play',{data:{resource_id:resource.id}});
+          assert.equal(response.status(),200);return response.json();
+        };
+        let links=await play(),url=new URL(links.url);
+        assert.equal(url.origin,'http://proxy.example:11510');
+        assert.equal(links.potplayer,'potplayer://'+links.url);
         const redirect=await page.request.get(base+url.pathname+url.search,{maxRedirects:0});
-        assert.equal(redirect.status(),302);
-        assert.equal(redirect.headers().location,source.replace('https://example.test','https://example.test:8443').replace('old-token',token));
+        assert.equal(redirect.status(),302);assert.equal(redirect.headers().location,source);
         assert.equal(readFileSync(strm,'utf8'),source);
-        await page.reload();await input.waitFor();assert.equal(await port.inputValue(),'8443');
-        settings=await savePort('9443');assert.equal(settings.rewrite_from,'https://example.test');assert.equal(settings.strm_token_origin,'https://example.test:9443');
+        await page.reload();await input.waitFor();assert.equal(await port.inputValue(),'11510');
+        assert.equal(await address.inputValue(),'http://proxy.example:11510/');
         await page.evaluate(()=>scrollTo(0,0));
         await page.screenshot({path:`artifacts/desktop-sources-${width}.png`,fullPage:true});
-        await port.fill('65536');await page.getByRole('button',{name:'保存端口',exact:true}).click();
-        assert.equal((await get()).rewrite_to,'https://example.test:9443');
-        // A proxy configuration edits its own port, preserving IPv6, path and direct-mode settings.
-        await put({playback_mode:'proxy',proxy_url:'https://[2001:db8::4]:19443/media%20route'});
-        await page.reload();await input.waitFor();assert.equal(await port.inputValue(),'19443');
-        settings=await savePort('20443');assert.deepEqual(patches.at(-1),{proxy_url:'https://[2001:db8::4]:20443/media%20route'});
-        assert.equal(settings.playback_mode,'proxy');assert.equal(settings.strm_token_origin,'https://example.test:9443');
-        assert.equal(settings.strm_token_configured,true);assert.equal(settings.rewrite_to,'https://example.test:9443');
-        await put({playback_mode:'direct',strm_token:'',strm_token_origin:'',rewrite_from:'',rewrite_to:''});
-        await page.reload();await input.waitFor();assert.equal(await port.isDisabled(),true);
-        assert.equal(await page.getByRole('button',{name:'保存端口',exact:true}).isDisabled(),true);
+        // HTTPS, IPv6 and encoded path prefixes survive edits; the separate port takes precedence.
+        settings=await saveConnection('https://[2001:db8::4]:19443/media%20route/','20443');
+        assert.equal(settings.proxy_url,'https://[2001:db8::4]:20443/media%20route');
+        links=await play();assert(links.url.startsWith(settings.proxy_url+'/Videos/'));
+        assert(links.mpv.includes('scheme=https;'));
+        settings=await saveConnection('https://proxy.example/gateway','443');
+        assert.equal(settings.proxy_url,'https://proxy.example/gateway');
+        await page.reload();await input.waitFor();assert.equal(await port.inputValue(),'443');
+        const beforeInvalid=patches.length;
+        for(const value of ['javascript:bad','http://user:pass@proxy.example','http://proxy.example/?key=bad','http://proxy.example/#bad','http://bad host','']){
+          await address.fill(value);await port.fill('11510');await saveButton.click();
+          await page.locator('#playback-feedback.error').waitFor();
+          assert.equal(patches.length,beforeInvalid);
+        }
+        await address.fill('http://proxy.example');await port.fill('65536');await saveButton.click();
+        assert.equal(patches.length,beforeInvalid);
+        await port.fill('');await saveButton.click();await page.locator('#playback-feedback.error').waitFor();
+        assert.equal(patches.length,beforeInvalid);
+        // A local forwarding proxy stands in for any Emby302 implementation; no real provider contacted.
+        const http=require('node:http'),proxyRequests=[];
+        const proxy=http.createServer((request,response)=>{
+          proxyRequests.push(request.url);
+          const upstream=http.request(new URL(request.url.replace(/^\/gateway/,''),base),{method:request.method},incoming=>{
+            response.writeHead(incoming.statusCode,incoming.headers);incoming.pipe(response);
+          });
+          upstream.on('error',error=>response.destroy(error));request.pipe(upstream);
+        });
+        await new Promise(resolve=>proxy.listen(0,'127.0.0.1',resolve));
+        try{
+          settings=await saveConnection('http://127.0.0.1/gateway',String(proxy.address().port));
+          links=await play();
+          for(const method of ['get','head']){
+            const forwarded=await page.request[method](links.url,{maxRedirects:0});
+            assert.equal(forwarded.status(),302);assert.equal(forwarded.headers().location,source);
+          }
+          assert.equal(proxyRequests.length,2);assert(proxyRequests.every(value=>value.startsWith('/gateway/Videos/')));
+        }finally{await new Promise(resolve=>proxy.close(resolve));}
+        settings=await saveConnection('','');await page.getByText('已恢复 STRM 原地址',{exact:true}).waitFor();
+        assert.equal(settings.playback_mode,'direct');assert.equal(settings.proxy_url,'');
+        assert.equal(settings.rewrite_to,'');assert.equal(settings.strm_token_configured,false);
+        await page.reload();await input.waitFor();assert.equal(await port.isDisabled(),false);
+        assert.equal(await address.inputValue(),'');assert.equal(await port.inputValue(),'');
+        links=await play();assert.equal(new URL(links.url).origin,new URL(original.public_url).origin);
         // Remove entries independently, including the final source; a failed save leaves the list intact.
         while(await page.locator('[data-source-remove]').count()){
           const [response]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/settings'&&r.request().method()==='POST'),page.locator('[data-source-remove]').last().click()]);
@@ -105,7 +144,7 @@ const path=require('node:path');
         await page.locator('#media-sources').scrollIntoViewIfNeeded();
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         assert.deepEqual(errors,[]);
-        console.log(`PASS settings ${width}: add/remove/duplicate/invalid sources, draft/persistence, isolated port edits, token/URL preservation, signed 302 and unchanged STRM`);
+        console.log(`PASS settings ${width}: add/remove/duplicate/invalid sources, draft/persistence, generic address/port, provider switch, validation, forwarding proxy GET/HEAD signed 302, direct restore and unchanged STRM`);
       }catch(error){await page.screenshot({path:`artifacts/settings-failure-${width}.png`,fullPage:true});throw error;}finally{
         await page.waitForFunction(async()=>!(await (await fetch('/api/scan')).json()).running);
         releaseScan();writeFileSync(strm,originalStrm);
