@@ -50,14 +50,14 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
    const base=process.env.MAXHUB_TEST_URL||'http://127.0.0.1:18099';
    await page.goto(base+'/#actors?actor='+encodeURIComponent('演员甲'));
    await page.locator('.portrait-tools summary').click();await page.locator('[name=portrait-name]').fill('合成艺名');
-   await page.getByRole('button',{name:'从 Gfriends 获取',exact:true}).click();
+   await page.getByRole('button',{name:'获取头像',exact:true}).click();
    await page.locator('.entity-portrait img[src="'+portraitURL+'"]').waitFor();assert.equal(writes[0].query,'合成艺名');
    await page.locator('.portrait-tools summary').click();await page.getByRole('button',{name:'恢复本地头像',exact:true}).click();
    await page.waitForFunction(()=>!document.querySelector('.entity-portrait img')?.src.includes('/api/portraits/'));
    await page.locator('.sidebar a[href="#actors"]').click();await page.getByRole('button',{name:'批量刮削头像',exact:true}).click();
    await page.getByRole('button',{name:'停止',exact:true}).click();
    await page.getByRole('button',{name:'批量刮削头像',exact:true}).waitFor({state:'visible'});
-   await page.goto(base+'/#library');await page.locator('#search').fill('DESK-000');await page.getByRole('button',{name:'查看 DESK-000',exact:true}).click();
+   await page.goto(base+'/#library');await page.locator('#search').fill('DESK-000');await page.waitForFunction(()=>document.querySelectorAll('.movie-card').length===1&&location.hash.includes('DESK-000'));await page.getByRole('button',{name:'查看 DESK-000',exact:true}).click();
    await page.locator('.subtitle-tools summary').click();await page.getByRole('button',{name:'搜索字幕',exact:true}).click();
    await page.locator('[data-subtitle-result]').click();await page.getByRole('button',{name:'使用简体中文',exact:true}).click();
    await page.waitForFunction(()=>document.querySelector('.subtitle-summary').textContent==='简体中文');

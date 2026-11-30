@@ -6,19 +6,39 @@ globalThis.PortraitControls=class PortraitControls {
     this.dialog.addEventListener('close',()=>{this.dialogVersion++;this.controller?.abort();clearTimeout(this.searchTimer);});
     this.dialog.onclick=event=>{if(event.target===this.dialog)this.dialog.close();};
   }
+  sourceOptions(){return '<option value="auto">自动补全（推荐）</option><option value="gfriends">Gfriends</option><option value="avbase">AVBase</option><option value="minnano">Minnano</option>';}
   profile(target,data,changed){
     const {esc,api}=this.options;
     if(data.aliases?.length)target.insertAdjacentHTML('beforeend',`<p class="actor-aliases">别名：${data.aliases.map(esc).join('、')}</p>`);
-    target.insertAdjacentHTML('beforeend',`<details class="portrait-tools"><summary>更新演员头像</summary><form class="portrait-fetch"><label>匹配姓名<input name="portrait-name" value="${esc(data.name)}" maxlength="200" required></label><div><button class="button" type="submit">从 Gfriends 获取</button>${data.portrait_source?'<button class="button" type="button" data-portrait-reset>恢复本地头像</button>':''}</div><p role="status">${data.portrait_source==='custom'?'当前使用自定义头像。':data.portrait_source?'当前头像来自 Gfriends。':'可使用日文名或其它艺名匹配。'}</p></form><form class="portrait-upload"><label>自定义头像<input type="file" name="image" accept="image/jpeg,image/png,image/webp" required></label><img class="portrait-upload-preview" alt="待上传的头像预览" hidden><small>支持 JPEG、PNG、WebP，最大 6 MiB。图片保存在应用数据中。</small><button class="button" type="submit">上传头像</button><p role="status"></p></form></details><button class="button actor-merge-entry" type="button">合并同一演员</button>`);
+    target.insertAdjacentHTML('beforeend',`<details class="portrait-tools"><summary>更新演员头像</summary><div class="portrait-editor"><form class="portrait-fetch"><label>匹配姓名<input name="portrait-name" value="${esc(data.portrait_match?.query||data.name)}" maxlength="200" required></label><label>头像来源<select name="portrait-source">${this.sourceOptions()}</select></label><div><button class="button" type="submit">获取头像</button><button class="button" type="button" data-portrait-search>搜索候选</button>${data.portrait_source?'<button class="button" type="button" data-portrait-reset>恢复本地头像</button>':''}</div><p role="status">${data.portrait_source==='custom'?'当前使用自定义头像。':data.portrait_source?'当前头像来自 '+esc(data.portrait_source)+'。':'支持中文、日文与艺名；未命中时可搜索候选。'}</p>${data.portrait_match?`<small>已保存匹配：${esc(data.portrait_match.label)}（${esc(data.portrait_match.source)}）</small><button class="button" type="button" data-portrait-forget>清除匹配规则</button>`:''}<div class="portrait-candidates" aria-live="polite"></div></form><form class="portrait-upload"><label>自定义头像<input type="file" name="image" accept="image/jpeg,image/png,image/webp" required></label><img class="portrait-upload-preview" alt="待上传的头像预览" hidden><small>支持 JPEG、PNG、WebP，最大 6 MiB。图片保存在应用数据中。</small><button class="button" type="submit">上传头像</button><p role="status"></p></form></div></details><button class="button actor-merge-entry" type="button">合并同一演员</button>`);
     const tools=target.querySelector('.portrait-tools'),form=tools.querySelector('.portrait-fetch'),status=form.querySelector('[role=status]');
-    const save=async reset=>{
-      tools.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent=reset?'正在恢复头像…':'正在获取头像…';status.classList.remove('error');
-      try{await api('/api/portraits',{name:data.name,...(reset?{reset:true}:{query:form.elements['portrait-name'].value})});if(target.isConnected)changed();}
+    let searchVersion=0,searchController;
+    const candidates=form.querySelector('.portrait-candidates'),source=form.elements['portrait-source'];
+    const invalidate=()=>{searchVersion++;searchController?.abort();search.disabled=false;candidates.innerHTML='';};
+    form.elements['portrait-name'].oninput=invalidate;source.onchange=invalidate;
+    const save=async (action={})=>{
+      invalidate();tools.querySelectorAll('button,input,select').forEach(b=>b.disabled=true);status.textContent=action.reset?'正在恢复头像…':action.forget?'正在清除匹配…':'正在获取头像…';status.classList.remove('error');
+      try{await api('/api/portraits',{name:data.name,query:form.elements['portrait-name'].value,source:source.value,...action});if(target.isConnected)changed();}
       catch(error){if(target.isConnected){status.textContent=error.message;status.classList.add('error');}}
-      finally{tools.querySelectorAll('button').forEach(b=>b.disabled=false);}
+      finally{tools.querySelectorAll('button,input,select').forEach(b=>b.disabled=false);}
     };
-    form.onsubmit=e=>{e.preventDefault();save(false);};
-    const reset=form.querySelector('[data-portrait-reset]');if(reset)reset.onclick=()=>save(true);
+    form.onsubmit=e=>{e.preventDefault();save();};
+    const reset=form.querySelector('[data-portrait-reset]');if(reset)reset.onclick=()=>save({reset:true});
+    const forget=form.querySelector('[data-portrait-forget]');if(forget)forget.onclick=()=>save({forget:true});
+    const search=form.querySelector('[data-portrait-search]');
+    search.onclick=async()=>{
+      invalidate();const version=searchVersion,query=form.elements['portrait-name'].value;searchController=new AbortController();
+      search.disabled=true;status.textContent='正在搜索候选…';status.classList.remove('error');
+      try{
+        const result=await api('/api/portraits/search?'+new URLSearchParams({name:data.name,q:query,source:source.value}),undefined,searchController.signal);
+        if(!target.isConnected||version!==searchVersion)return;
+        status.textContent=(result.results.length?'找到 '+result.results.length+' 个候选，请确认姓名与头像。':'没有候选，可换用其他艺名或上传头像。')+(result.errors.length?' '+result.errors.map(e=>e.source+'：'+e.error).join('；'):'');
+        candidates.innerHTML=result.results.map(item=>`<article class="portrait-candidate"><img class="portrait-candidate-image" src="${esc(item.preview)}" alt="${esc(item.label)}头像" loading="lazy"><div><strong>${esc(item.label)}</strong><small>${esc(item.source)} · ${item.exact?'姓名匹配':'近似姓名，请核对'}</small><p>${item.aliases.map(esc).join('、')}</p><button type="button" class="button" data-portrait-candidate="${esc(item.candidate)}">使用此头像并记住匹配</button></div></article>`).join('');
+        candidates.querySelectorAll('img').forEach(img=>img.onerror=()=>{img.hidden=true;});
+        candidates.querySelectorAll('button').forEach(button=>button.onclick=()=>save({candidate:button.dataset.portraitCandidate}));
+      }catch(error){if(error.name!=='AbortError'&&target.isConnected&&version===searchVersion){status.textContent=error.message;status.classList.add('error');}}
+      finally{if(version===searchVersion)search.disabled=false;}
+    };
     const upload=tools.querySelector('.portrait-upload'),file=upload.elements.image,preview=upload.querySelector('img');let fileVersion=0,encoded='';
     file.onchange=()=>{
       const version=++fileVersion,image=file.files[0],message=upload.querySelector('[role=status]');encoded='';preview.hidden=true;preview.removeAttribute('src');message.textContent='';message.classList.remove('error');
@@ -29,16 +49,16 @@ globalThis.PortraitControls=class PortraitControls {
     };
     upload.onsubmit=async event=>{
       event.preventDefault();const message=upload.querySelector('[role=status]');if(!encoded){message.textContent='请选择有效图片，等待预览后再上传';return;}
-      tools.querySelectorAll('button,input').forEach(b=>b.disabled=true);message.textContent='正在上传头像…';message.classList.remove('error');
+      invalidate();tools.querySelectorAll('button,input,select').forEach(b=>b.disabled=true);message.textContent='正在上传头像…';message.classList.remove('error');
       try{await api('/api/portraits/upload',{name:data.name,image:encoded});if(target.isConnected)changed();}
       catch(error){if(target.isConnected){message.textContent=error.message;message.classList.add('error');}}
-      finally{tools.querySelectorAll('button,input').forEach(b=>b.disabled=false);}
+      finally{tools.querySelectorAll('button,input,select').forEach(b=>b.disabled=false);}
     };
     target.querySelector('.actor-merge-entry').onclick=()=>this.mergeDialog([data.name]);
   }
   batch(target,changed){
     this.selected.clear();
-    target.insertAdjacentHTML('beforeend',`<section class="actor-management" aria-label="演员批量管理"><div class="actor-management-title"><div><h2>演员批量管理</h2><p>批量刮削 Gfriends 头像，或将同一演员的多个姓名合并。自定义头像会保留。</p></div><span class="actor-selection-count">已选 0 位</span></div><div class="actor-selection-actions"><button class="button" data-actors-select-page>选择本页</button><button class="button" data-actors-clear>清空选择</button><button class="button" data-actors-merge disabled>合并所选演员</button></div><div class="portrait-batch"><label>处理范围<select data-portraits-scope><option value="all">全部演员</option><option value="selected">已选演员</option></select></label><label>刮削方式<select data-portraits-mode><option value="missing">补全缺失头像</option><option value="all">更新已有头像</option></select></label><button class="button primary" data-portraits-start>批量刮削头像</button><button class="button" data-portraits-stop hidden>停止</button></div><p class="portrait-job-status" role="status"></p><details class="portrait-job-errors" hidden><summary>未匹配与失败明细</summary><ul></ul></details></section>`);
+    target.insertAdjacentHTML('beforeend',`<section class="actor-management" aria-label="演员批量管理"><div class="actor-management-title"><div><h2>演员批量管理</h2><p>支持中文姓名、多来源补全与已确认匹配。自定义头像会保留；同一演员可手动合并。</p></div><span class="actor-selection-count">已选 0 位</span></div><div class="actor-selection-actions"><button class="button" data-actors-select-page>选择本页</button><button class="button" data-actors-clear>清空选择</button><button class="button" data-actors-merge disabled>合并所选演员</button></div><div class="portrait-batch"><label>头像来源<select data-portraits-source>${this.sourceOptions()}</select></label><label>处理范围<select data-portraits-scope><option value="all">全部演员</option><option value="selected">已选演员</option></select></label><label>刮削方式<select data-portraits-mode><option value="missing">补全缺失头像</option><option value="all">更新已有头像</option></select></label><button class="button primary" data-portraits-start>批量刮削头像</button><button class="button" data-portraits-stop hidden>停止</button></div><p class="portrait-job-status" role="status"></p><details class="portrait-job-errors" hidden><summary>未匹配与失败明细</summary><ul></ul></details></section>`);
     this.box=target.querySelector('.actor-management');this.selectionChanged();
     const box=this.box,start=box.querySelector('[data-portraits-start]'),stop=box.querySelector('[data-portraits-stop]'),status=box.querySelector('[role=status]');
     const {api,esc}=this.options;let timer,wasRunning=false,requestVersion=0;
@@ -54,7 +74,7 @@ globalThis.PortraitControls=class PortraitControls {
     start.onclick=async()=>{
       const selected=box.querySelector('[data-portraits-scope]').value==='selected';
       if(selected&&!this.selected.size){status.textContent='请先勾选需要刮削的演员';return;}
-      clearTimeout(timer);start.disabled=true;const version=++requestVersion;try{const data=await api('/api/portraits/job',{mode:box.querySelector('[data-portraits-mode]').value,...(selected?{names:[...this.selected]}:{})});if(version===requestVersion)paint(data);}
+      clearTimeout(timer);start.disabled=true;const version=++requestVersion;try{const data=await api('/api/portraits/job',{mode:box.querySelector('[data-portraits-mode]').value,source:box.querySelector('[data-portraits-source]').value,...(selected?{names:[...this.selected]}:{})});if(version===requestVersion)paint(data);}
       catch(error){status.textContent=error.message;start.disabled=false;}
     };
     stop.onclick=async()=>{clearTimeout(timer);stop.disabled=true;const version=++requestVersion;try{const data=await api('/api/portraits/job',{cancel:true});if(version===requestVersion)paint(data);}catch(error){status.textContent=error.message;}finally{stop.disabled=false;}};

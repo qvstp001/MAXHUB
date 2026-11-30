@@ -368,16 +368,29 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/portraits/job':
             if post:
                 values = self.body()
-                if set(values) - {'cancel', 'names', 'mode'} or ('cancel' in values and type(values['cancel']) is not bool):
+                if set(values) - {'cancel', 'names', 'mode', 'source'} or ('cancel' in values and type(values['cancel']) is not bool):
                     raise ValueError('无效的头像补全请求')
                 if values.get('cancel') is True:
                     self.app.portraits.cancelled.set()
                 else:
-                    return self.send(body=self.app.portraits.start(values.get('names'), values.get('mode', 'missing')))
+                    return self.send(body=self.app.portraits.start(values.get('names'), values.get('mode', 'missing'), values.get('source', 'gfriends')))
             return self.send(body=self.app.portraits.status.copy())
+        if path == '/api/portraits/search' and not post:
+            return self.send(body=self.app.portraits.search(query.get('name', [''])[0], query.get('q', [''])[0], query.get('source', ['auto'])[0]))
+        if path == '/api/portraits/preview' and not post:
+            return self.send(body=self.app.portraits.preview(query.get('candidate', [''])[0]), content_type='image/webp',
+                             headers={'Cache-Control': 'private, max-age=300'})
         if path == '/api/portraits' and post:
             values = self.body()
-            result = self.app.portraits.reset(values.get('name')) if values.get('reset') is True else self.app.portraits.acquire(values.get('name'), values.get('query', ''))
+            if set(values) - {'name', 'query', 'source', 'candidate', 'reset', 'forget'}:
+                raise ValueError('无效的头像请求')
+            if values.get('forget') is True:
+                result = self.app.portraits.forget(values.get('name'))
+            elif values.get('reset') is True:
+                result = self.app.portraits.reset(values.get('name'))
+            else:
+                result = self.app.portraits.acquire(values.get('name'), values.get('query', ''),
+                                                   source=values.get('source', 'gfriends'), candidate=values.get('candidate'))
             return self.send(body=result)
         portrait = re.fullmatch(r'/api/portraits/([a-f0-9]{64}\.webp)', path)
         if portrait and not post:

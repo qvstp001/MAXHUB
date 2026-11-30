@@ -4,7 +4,7 @@
 
 ## 已确定的方向
 
-用户在 fnOS NAS 上用 Docker 管理本地保存的网盘 STRM。NFO、poster、fanart、thumb 和演员头像已刮削好。网页仅局域网使用，不需要密码。播放必须兼容现有 LitePan 的 Emby 302 反代，不下载或转码视频。
+用户在 fnOS NAS 上用 Docker 管理本地保存的网盘 STRM。NFO、poster、fanart、thumb 和演员头像已刮削好。网页仅局域网使用，不需要密码。播放使用通用 Emby302 反代，同时保留既有 LitePan 协议兼容，不下载或转码视频。
 
 媒体从演员、厂商、影片标签和文件夹交叉浏览；界面参考 Peach 的桌面交互，控制依赖与页面请求规模。当前只验证桌面端，后续独立做 App，网页接口应可复用。
 
@@ -57,7 +57,7 @@ $env:HOST='127.0.0.1'
 | 路径 | 职责 |
 | --- | --- |
 | `maxhub/__main__.py` | 环境配置、服务启动和扫描调度 |
-| `maxhub/server.py` | HTTP/JSON、图片、播放链接和 LitePan Emby 兼容接口 |
+| `maxhub/server.py` | HTTP/JSON、图片、播放链接和通用 Emby 兼容接口 |
 | `maxhub/store.py` | SQLite、配置、旧状态和数据迁移 |
 | `maxhub/catalog.py` | 分页摘要、字段索引、目录索引、资料页聚合 |
 | `maxhub/collections.py` | 演员收藏、自定义清单、清单影片关系与分页 |
@@ -109,6 +109,7 @@ node tests/desktop_extras.cjs
 node tests/desktop_detail_layout.cjs
 node tests/desktop_appearance.cjs
 node tests/desktop_actors.cjs
+node tests/desktop_actor_sources.cjs
 ```
 
 Linux/macOS 可用 `NODE_PATH="$PWD/.test-data/browser-tools/node_modules"`；未安装 Edge 时，通过本地 Playwright CLI `node .test-data/browser-tools/node_modules/playwright/cli.js install chromium` 安装测试浏览器，并清除 `PLAYWRIGHT_BROWSER_CHANNEL`。脚本仅使用 1440 × 1000、1100 × 800 桌面窗口，地址默认 `http://127.0.0.1:18099`，可用 `MAXHUB_TEST_URL` 指定。失败截图在 `artifacts/`，不用提交。
@@ -148,7 +149,7 @@ NAS 部署读 README。升级前停止容器并备份整个数据卷；固定版
 ## 下一步
 
 1. 在 fnOS 上用只读真实媒体目录验收扫描、中文路径、NFO 图片、多来源与资料数量；备份数据卷。
-2. 配置真实 LitePan Emby 上游与反代入口，验证多资源、签名地址和播放器；不要将临时网盘链接持久化。
+2. 配置实际反代项目的 Emby 上游与播放入口，验证多资源、签名地址和播放器；不要将临时网盘链接持久化。
 3. 观察 NAS 实际首屏和图片耗时，再按数据量优化；现有一万部合成基准不能替代 NAS 测试。
 4. 按实际需要考虑搜索分组建议和桌面表格，参考 `docs/desktop-ui-review.md`。不默认扩展新的大功能。
 5. App 阶段再确定平台与界面框架，复用已有分页、资料、目录、图片及播放接口。
@@ -163,6 +164,22 @@ NAS 部署读 README。升级前停止容器并备份整个数据卷；固定版
 
 外观专项 `desktop_appearance.cjs` 覆盖1440/1100首页控件精简、横幅/海报图片及比例切换、不重复查询列表、刷新恢复、九个主题选项、键盘选择、系统明暗变化和密度保存。主题预览通过 DOM 样式属性设置，不放宽页面的 CSP；检查浏览器控制台与 API 零写入。
 
-设置专项 `desktop_sources.cjs` 覆盖1440/1100媒体来源添加、移除、重复、无效路径与刷新恢复，以及直连/反代端口更新、IPv6/路径保留、令牌继续替换和签名302。只使用虚构目录与STRM，不连接LitePan；新界面沿用原设置API，未改变服务或数据库。
+设置专项 `desktop_sources.cjs` 覆盖1440/1100媒体来源添加、移除、重复、无效路径与刷新恢复，以及通用Emby302地址/端口、新库可填、旧配置只读保留直到保存、切换后清除旧替换规则、HTTPS/IPv6/路径/默认端口、非法输入拒绝及清空恢复直连。启动本机临时转发反代验证实际签名GET/HEAD302，检查原STRM不变；只使用虚构目录和地址，不连接Hills/LitePan/NAS。沿用原设置API，不改数据库或服务协议。
 
 演员管理 `desktop_actors.cjs` 自动启动两套独立虚构服务/数据库并清理进程，不依赖已运行的18099服务；本机Python默认使用.venv，可用MAXHUB_PYTHON指定。覆盖1440/1100批量选择/停止/明细、真实上传/错误图片、真实合并预览与确认、头像/收藏/别名及重扫；Gfriends批量传输模拟，不访问公网。持久别名表与原始metadata分离，扫描重建索引时通过actor_aliases归一化；上传经Pillow验证后写/data/portraits。
+
+
+## 多来源头像与中文匹配
+
+用户新增授权 Gfriends 以外的演员头像来源和中文姓名匹配，取代早期只限Gfriends的范围；仍不扩展整套人物简介/影片资料刮削或订阅。`actor_names.py` 使用纯Python `opencc-python-reimplemented`（0.1.7 wheel约0.46MiB）和官方OpenCC日文字形字典；数据与Apache-2.0许可证在`maxhub/name_data`，必须随容器复制，不能放在被忽略的data目录。来源参考和边界见[ACTOR_SOURCES.md](ACTOR_SOURCES.md)。
+
+`actor_sources.py` 独立解析AVBase的Next.js人物对象、Minnano的Person结构和人物表格，不接收任意URL、不导入作品列表。固定HTTPS页面/头像主机逐跳验证，页面2MiB、图片8MiB；人物记录缓存一天，每来源串行间隔一秒，失败退避五分钟（404允许下一字形）。`portraits.py` 管理Gfriends中文转换、只在搜索显示近似姓名、内存候选、同源预览和持久匹配。批量CAS同时保护头像与匹配规则；规则与本地actor_aliases相互独立，合并在同一事务迁移。
+
+`test_actor_sources.py` 使用虚构来源页面测试中文/字形、同名歧义、近似候选、结构限定、固定来源、预览重用与失效、确认/重启/合并/清除、自动回退、404与403退避、并发手动头像保护。`desktop_actor_sources.cjs` 自动启动独立虚构库，`MAXHUB_FIXTURE_PORTRAITS=1`仅在测试入口注入虚构传输，实际走HTTP/Pillow/SQLite；覆盖1440/1100候选预览、确认、规则清除、刷新、迟到搜索与批量来源，不访问NAS/公网。
+
+2026-11-29独立公网探针使用公开文档中的示例姓名（非馆藏）：中文「三上悠亚」成功匹配AVBase「三上悠亜」，头像5243B、125×125可解码；Minnano返回访问限制，只验证失败提示与回归解析，不声明该站当前可用。未连接NAS、未进行真实馆藏刮削；发布部署需按当前授权范围另行执行。
+
+
+本轮本机验收：66项服务测试全部通过；后续姓名括号候选/错误提示的小调整又通过8项来源专项与11项头像/字幕专项。地址测试、JavaScript语法、diff检查通过；十套桌面脚本browse/profiles/collections/sources/playback/extras/detail_layout/appearance/actors/actor_sources通过（1440×1000、1100×800，播放脚本还含原生合成视频实际解码）。播放/字幕测试补上搜索防抖完成后的等待，避免检索切页时过早打开详情产生竞态。新演员候选区域两个桌面截图已目视复核。此机无Docker/Podman，未构建或发布新镜像；本轮未推送Git、未连接或部署NAS。
+
+2026-11-30通用反代本机验证：地址测试、JavaScript语法与diff检查通过；设置专项1440×1000/1100×800通过，含独立本机转发代理GET/HEAD签名302及原STRM保持。原生播放专项实际H.264/AAC解码、Range、跳转与清理通过；外观专项两桌面尺寸通过，设置截图已目视复核。仅前端/测试/文档修改，无服务或数据库变更，因此未重复全量Python测试。Edge本机启动失败后改用Chrome完成；未进行Hills实机联调、NAS连接、镜像构建或发布部署。
