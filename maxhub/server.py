@@ -308,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(body={'status': 'ok', 'version': __version__})
         if path == '/favicon.ico' and not post:
             return self.send(204)
-        if path in ('/', '/app.js', '/styles.css', '/catalog-controls.css', '/profiles.css', '/collections.css', '/collections.js', '/theme.js', '/browse-state.js', '/folder-browser.js', '/filter-picker.js', '/movie-detail.js', '/subtitles.js', '/portraits.js', '/extras.css', '/favicon.svg') and not post:
+        if path in ('/', '/app.js', '/styles.css', '/catalog-controls.css', '/profiles.css', '/collections.css', '/collections.js', '/theme.js', '/browse-state.js', '/folder-browser.js', '/filter-picker.js', '/movie-detail.js', '/player.js', '/player.css', '/subtitles.js', '/portraits.js', '/extras.css', '/favicon.svg') and not post:
             file = WEB / ('index.html' if path == '/' else path[1:])
             return self.send(body=file.read_bytes(), content_type=mimetypes.guess_type(file)[0] or 'text/plain',
                              headers={'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; media-src 'self' http: https:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})

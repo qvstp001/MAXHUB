@@ -75,6 +75,8 @@ $env:HOST='127.0.0.1'
 
 ## 验证
 
+本地原生播放器控制栏优化待用户验收，尚未发布或部署NAS。仅增加自有`web/player.js`、`player.css`，服务只扩展两项静态白名单，播放API/CSP/302和浏览器解码保持。新增`node tests/desktop_player_controls.cjs`验证无CORS虚构跨端口双302、真实H.264/AAC、拖动松手提交、键盘、全屏、字幕和偏好。`python tests/player_preview.py`提供本机18098预览，自带40秒虚构图形静音视频，无需FFmpeg，数据在忽略的`.test-data/native-player-preview`；不连接NAS或真实媒体。
+
 将下面的 `python` 替换为虚拟环境 Python，或先激活环境：
 
 ```sh
@@ -160,7 +162,7 @@ NAS 部署读 README。升级前停止容器并备份整个数据卷；固定版
 
 头像和字幕分别位于 `maxhub/portraits.py`、`maxhub/subtitles.py`，共享有大小、时间和并发限制的 `remote.py`。文本字幕转换使用保留自归档 Peach 的 `texttracks.py`。无 httpx/BeautifulSoup/FFmpeg 运行依赖。`web/portraits.js` 与 `web/subtitles.js` 管理桌面控件及异步失效。`test_extras.py` 使用虚构提供商；`desktop_extras.cjs` 使用虚构网络响应和合成视频检查真实 WebVTT 字幕轨，不连接源站或 NAS。实际公网接口诊断与自动回归分开。来源约定见 [SOURCES.md](SOURCES.md)。
 
-详情布局专项 `desktop_detail_layout.cjs` 覆盖1440/1100明暗主题、长标题、空封面、不可用资源、首屏播放按钮和目录折叠。`desktop_fixture.py` 以Pillow生成几何图形封面和头像用于视觉验收，均为测试数据，未引入运行资产或新依赖。
+详情布局专项 `desktop_detail_layout.cjs` 覆盖1440/1100明暗主题、大横幅占据主要宽度、右侧NFO资料独立滚动及键盘操作、长标题、空封面、不可用资源、播放按钮可达和目录折叠。`desktop_fixture.py` 以Pillow生成几何图形封面和头像用于视觉验收，均为测试数据，未引入运行资产或新依赖。
 
 外观专项 `desktop_appearance.cjs` 覆盖1440/1100首页控件精简、横幅/海报图片及比例切换、不重复查询列表、刷新恢复、九个主题选项、键盘选择、系统明暗变化和密度保存。主题预览通过 DOM 样式属性设置，不放宽页面的 CSP；检查浏览器控制台与 API 零写入。
 
