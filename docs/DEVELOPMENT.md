@@ -183,3 +183,21 @@ NAS 部署读 README。升级前停止容器并备份整个数据卷；固定版
 本轮本机验收：66项服务测试全部通过；后续姓名括号候选/错误提示的小调整又通过8项来源专项与11项头像/字幕专项。地址测试、JavaScript语法、diff检查通过；十套桌面脚本browse/profiles/collections/sources/playback/extras/detail_layout/appearance/actors/actor_sources通过（1440×1000、1100×800，播放脚本还含原生合成视频实际解码）。播放/字幕测试补上搜索防抖完成后的等待，避免检索切页时过早打开详情产生竞态。新演员候选区域两个桌面截图已目视复核。此机无Docker/Podman，未构建或发布新镜像；本轮未推送Git、未连接或部署NAS。
 
 2026-11-30通用反代本机验证：地址测试、JavaScript语法与diff检查通过；设置专项1440×1000/1100×800通过，含独立本机转发代理GET/HEAD签名302及原STRM保持。原生播放专项实际H.264/AAC解码、Range、跳转与清理通过；外观专项两桌面尺寸通过，设置截图已目视复核。仅前端/测试/文档修改，无服务或数据库变更，因此未重复全量Python测试。Edge本机启动失败后改用Chrome完成；未进行Hills实机联调、NAS连接、镜像构建或发布部署。
+
+
+## 通用 STRM 路径与外部 Emby 库
+
+通用网页连接现在保存 `playback_mode=strm`，`proxy_url` 仅保存 origin；播放URL先指向本应用，再通过 `source()` 返回保留原路径/令牌/查询的 STRM URL。另一套Emby库的 `/emby302/Videos/{MAXHUB-ID}/stream` 并不识别本应用ID和签名，不能以转发到自身的模拟代理作为唯一验收。原 `proxy` 模式和环境初始化语义保留，支持专门对接本库的反代；旧设置不自动迁移。
+
+`test_app.py` 新增实际独立HTTP服务复现外部Emby401、STRM GET/HEAD302、服务origin规范化、重启/密钥/媒体文件保持，并覆盖IPv6和带路径签名的令牌不被覆盖。设置桌面专项同样使用独立拒绝Emby请求的服务，验证两次真实302并检查来源文件不变；真实云盘链接不放测试或公开文档。
+
+本轮本机68项服务测试全部通过；设置专项1440/1100、原生合成视频播放、外观专项、地址/JS语法/diff检查通过。新增回归覆盖跨库401与STRM真实路径。用户提供示例另在独立NAS测试库做限量静音检查，确认302→302→206及1920×1080解码4帧、error0与关闭清理；未保存真实画面、URL或令牌，也未改生产库。真实样例不纳入公开测试数据。修复已于2026-12-01经用户验收通过，获准发布Git/GHCR并备份后部署；真实样例与私有验收记录不随源码发布。
+
+
+## 已删除资源同步与默认排序
+
+`Scanner.prune_deleted` 仅在单来源完整遍历后执行，前后确认来源存在且可读，只清除 `FileNotFoundError` 证实缺失的资源；目录失败保留原记录，解析失败但文件存在则保留异常。`Store.remove_resources` 在同一写事务中清理资源/文件夹和无剩余资源的影片/catalog/facets，批量限制500参数；个人表和媒体文件不删除。全部当前来源成功后再清理不在来源配置中的残留索引。扫描状态新增removed计数，设置页摘要显示。
+
+前后端默认排序统一为现有 `title`（code COLLATE NOCASE升序），规范地址省略默认title，显式added等参数保留。`test_app.py`覆盖删除/多资源/重导入恢复/来源掉线及清理期间掉线/移除来源文件保持；`desktop_library_sync.cjs`两桌面真实删改虚构STRM，检查列表/404/清理摘要/个人记录恢复及默认排序。只使用受.test-data路径检查保护的虚构文件。
+
+本轮72项服务测试通过；地址/JS/diff、九套桌面脚本通过（library_sync、browse、profiles、collections、sources、playback、extras、detail_layout、appearance，1440/1100及合成视频解码/WebVTT）。新增清理桌面用例先等待本轮扫描finished变更并从Node轮询API状态，避免在索引重导入尚未完成时提前断言。独立验收站只读两桌面通过，默认番号顺序与失效卡片清除已核对；用户已于2026-12-01验收通过，发布时以GitHub Actions和部署现场的最终回执为准。

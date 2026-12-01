@@ -1,13 +1,13 @@
 'use strict';
 // 地址与请求使用同一组浏览条件，供桌面页面和历史导航复用。
 (() => {
-  const defaults = () => ({view:'library',search:'',sort:'added',page:1,filter:'',actor:'',studio:'',series:'',tags:[],root:'',folder:'',recursive:true,list:''});
+  const defaults = () => ({view:'library',search:'',sort:'title',page:1,filter:'',actor:'',studio:'',series:'',tags:[],root:'',folder:'',recursive:true,list:''});
   const uniqueTags = values => [...new Set(values.filter(v=>typeof v==='string'&&v))].slice(0,20);
   function normalize(value) {
     const result={...defaults(),...value};
     result.tags=uniqueTags(Array.isArray(result.tags)?result.tags:[]);
     result.page=Number.isSafeInteger(Number(result.page))?Math.max(1,Math.min(1000000,Number(result.page))):1;
-    if(!['added','date','title','score'].includes(result.sort))result.sort='added';
+    if(!['added','date','title','score'].includes(result.sort))result.sort='title';
     if(!['','missing','watched','unwatched'].includes(result.filter))result.filter='';
     if(!['library','folders','actors','fields','settings','favorites'].includes(result.view))result.view='library';
     if(typeof result.list!=='string'||!/^([a-f0-9]{24})?$/.test(result.list))result.list='';
@@ -41,7 +41,7 @@
     if(s.root){q.set('root',s.root);if(s.folder)q.set('folder',s.folder);if(!s.recursive)q.set('recursive','0');}
     if(s.search)q.set('q',s.search);
     if(s.filter)q.set('status',s.filter);
-    if(s.sort!=='added')q.set('sort',s.sort);
+    if(s.sort!=='title')q.set('sort',s.sort);
     if(s.page!==1)q.set('page',s.page);
     const query=q.toString();return '#'+s.view+(query?'?'+query:'');
   }

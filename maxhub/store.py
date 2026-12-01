@@ -105,6 +105,34 @@ class Store:
             row = db.execute('SELECT * FROM resources WHERE id=?', (identity,)).fetchone()
         return dict(row) if row else None
 
+    def remove_resources(self, identities):
+        """Remove browsing records only; personal state and all files remain intact."""
+        identities = list(dict.fromkeys(identities))
+        removed, movies = 0, set()
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            for start in range(0, len(identities), 500):
+                batch = identities[start:start + 500]
+                marks = ','.join('?' for _ in batch)
+                movies.update(r[0] for r in db.execute(
+                    f'SELECT DISTINCT movie_id FROM resources WHERE id IN ({marks})', batch))
+                db.execute(f'DELETE FROM folders WHERE resource_id IN ({marks})', batch)
+                removed += db.execute(f'DELETE FROM resources WHERE id IN ({marks})', batch).rowcount
+            orphaned, movies = [], list(movies)
+            for start in range(0, len(movies), 500):
+                batch = movies[start:start + 500]
+                marks = ','.join('?' for _ in batch)
+                orphaned.extend(r[0] for r in db.execute(
+                    f'SELECT id FROM movies m WHERE id IN ({marks}) AND NOT EXISTS '
+                    '(SELECT 1 FROM resources r WHERE r.movie_id=m.id)', batch))
+            for start in range(0, len(orphaned), 500):
+                batch = orphaned[start:start + 500]
+                marks = ','.join('?' for _ in batch)
+                db.execute(f'DELETE FROM facets WHERE movie_id IN ({marks})', batch)
+                db.execute(f'DELETE FROM catalog WHERE movie_id IN ({marks})', batch)
+                db.execute(f'DELETE FROM movies WHERE id IN ({marks})', batch)
+        return removed, len(orphaned)
+
     def state(self, identity, values):
         allowed = {'favorite', 'watched', 'rating', 'last_played'}
         if not values or set(values) - allowed:

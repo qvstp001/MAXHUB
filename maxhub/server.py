@@ -100,10 +100,13 @@ class App:
         origin = values.get('strm_token_origin', self.store.get('strm_token_origin', ''))
         if token and not origin:
             raise ValueError('替换令牌时需要填写对应的 LitePan 地址')
-        if merged['playback_mode'] not in ('direct', 'proxy'):
+        if merged['playback_mode'] not in ('direct', 'strm', 'proxy'):
             raise ValueError('无效的播放模式')
-        if merged['playback_mode'] == 'proxy' and not merged['proxy_url']:
+        if merged['playback_mode'] in ('strm', 'proxy') and not merged['proxy_url']:
             raise ValueError('302 反代模式需要填写客户端可访问的播放入口，端口按实际部署配置')
+        if merged['playback_mode'] == 'strm' and ('proxy_url' in values or 'playback_mode' in values):
+            endpoint = urlsplit(merged['proxy_url'])
+            values['proxy_url'] = urlunsplit((endpoint.scheme, endpoint.netloc, '', '', ''))
         if bool(merged['rewrite_from']) != bool(merged['rewrite_to']):
             raise ValueError('地址替换的来源和目标需要同时填写')
         if type(merged['scan_interval']) is not int or not 0 <= merged['scan_interval'] <= 604800:
@@ -148,6 +151,12 @@ class App:
         if root not in self.scanner.roots:
             raise ValueError('媒体目录已不在当前配置内')
         target = strm_target(bounded(resource['path'], root))
+        if self.store.get('playback_mode') == 'strm':
+            endpoint = urlsplit(self.store.get('proxy_url'))
+            original = urlsplit(target)
+            # A provider's Emby library has different IDs/authentication. Keep the
+            # STRM route/token/query; only replace its configured service origin.
+            return urlunsplit(original._replace(scheme=endpoint.scheme, netloc=endpoint.netloc))
         old, new = self.store.get('rewrite_from'), self.store.get('rewrite_to')
         if old and (target == old or target.startswith(old + '/') or target.startswith(old + '?')):
             target = new + target[len(old):]
@@ -468,7 +477,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('recursive 只能为 0 或 1')
             return self.send(body=self.app.store.catalog.movies(
                 page=int(value('page', '1')), limit=int(value('limit', '60')),
-                search=value('search'), sort=value('sort', 'added'), status=value('status'),
+                search=value('search'), sort=value('sort', 'title'), status=value('status'),
                 favorite=value('favorite') == '1', actor=value('actor'), tag=query.get('tag', []),
                 studio=value('studio'), series=value('series'), root=value('root'), folder=value('folder'),
                 recursive=value('recursive', '1') == '1', list_id=value('list')))

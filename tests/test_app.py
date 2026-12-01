@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 from urllib.parse import urlencode
 from unittest.mock import patch
@@ -217,6 +218,8 @@ class AppTest(unittest.TestCase):
         self.scan()
         movie = self.movie()
         self.assertEqual(sum(r['available'] for r in movie['resources']), 1)
+        self.assertEqual(len(movie['resources']), 1)
+        self.assertEqual(self.app.scanner.status['removed_resources'], 1)
         self.assertEqual(movie['added'], added)
         self.assertTrue(movie['favorite'])
         self.assertTrue(movie['watched'])
@@ -229,6 +232,83 @@ class AppTest(unittest.TestCase):
         self.scan()
         self.assertTrue(self.movie()['available'])
         self.assertTrue(self.movie()['favorite'])
+
+    def test_deleted_movie_is_removed_from_indexes_and_reimport_keeps_personal_state(self):
+        movie = self.movie()
+        self.app.store.state(movie['id'], {'favorite': True, 'watched': True, 'rating': 4, 'last_played': 1234})
+        listing = self.app.store.collections.save_list('虚构保留清单')
+        self.app.store.collections.include_movie(listing['id'], movie['id'], True)
+        originals = {Path(r['path']): Path(r['path']).read_bytes() for r in movie['resources']}
+        for file in originals:
+            file.unlink()
+        self.scan()
+        self.assertEqual(self.request('/api/movies/' + movie['id'])[0], 404)
+        self.assertEqual(self.request('/api/movies?status=missing')[2]['total'], 0)
+        self.assertEqual(self.app.scanner.status['removed_resources'], 2)
+        self.assertEqual(self.app.scanner.status['removed_movies'], 1)
+        with self.app.store.connect() as db:
+            for table in ('resources', 'movies', 'catalog', 'facets', 'folders'):
+                self.assertEqual(db.execute('SELECT count(*) FROM ' + table).fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT count(*) FROM user_state').fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT count(*) FROM list_movies').fetchone()[0], 1)
+        file, content = next(iter(originals.items()))
+        file.write_bytes(content)
+        self.scan()
+        restored = self.app.store.movie(movie['id'])
+        self.assertTrue(restored['favorite'] and restored['watched'])
+        self.assertEqual(restored['rating'], 4)
+        self.assertEqual(restored['last_played'], 1234)
+        self.assertEqual(self.app.store.catalog.movies(list_id=listing['id'])['total'], 1)
+        self.assertEqual(file.read_bytes(), content)
+
+    def test_unavailable_source_and_source_loss_during_cleanup_do_not_purge_records(self):
+        original_is_dir = Path.is_dir
+        for resource in self.movie()['resources']:
+            Path(resource['path']).unlink()
+        calls = 0
+
+        def lost_at_cleanup(path):
+            nonlocal calls
+            if path == self.root:
+                calls += 1
+                return calls < 3
+            return original_is_dir(path)
+
+        with patch.object(Path, 'is_dir', lost_at_cleanup):
+            self.scan()
+        self.assertTrue(self.movie()['available'])
+        self.assertEqual(len(self.movie()['resources']), 2)
+        self.assertEqual(self.app.scanner.status['removed_resources'], 0)
+        self.assertTrue(self.app.scanner.status['errors'])
+        with patch.object(Path, 'is_dir', return_value=False):
+            self.scan()
+        self.assertTrue(self.movie()['available'])
+        self.assertEqual(len(self.movie()['resources']), 2)
+
+    def test_removed_source_index_is_reconciled_without_deleting_its_files(self):
+        other = self.root.parent / 'other-media'
+        other.mkdir()
+        stream = other / 'DEMO-002.strm'
+        content = 'https://example.test/fictional-part.mp4'
+        stream.write_text(content, encoding='utf-8')
+        (other / 'movie.nfo').write_text(NFO.replace('DEMO-001', 'DEMO-002'), encoding='utf-8')
+        self.app.save_settings({'roots': [str(self.root), str(other)]})
+        self.scan()
+        self.assertEqual(self.app.store.catalog.movies()['total'], 2)
+        self.app.save_settings({'roots': [str(self.root)]})
+        self.scan()
+        self.assertEqual(self.app.store.catalog.movies()['total'], 1)
+        self.assertEqual(self.app.scanner.status['removed_movies'], 1)
+        self.assertEqual(stream.read_text(encoding='utf-8'), content)
+
+    def test_default_api_sort_is_code_order_and_recently_added_remains_explicit(self):
+        later = self.root / 'DEMO-999'
+        later.mkdir()
+        (later / 'DEMO-999.strm').write_text('https://example.test/later.mp4', encoding='utf-8')
+        (later / 'movie.nfo').write_text(NFO.replace('DEMO-001', 'DEMO-999'), encoding='utf-8')
+        self.scan()
+        self.assertEqual([m['code'] for m in self.request('/api/movies')[2]['items']], ['DEMO-001', 'DEMO-999'])
+        self.assertEqual(self.request('/api/movies?sort=added')[2]['items'][0]['code'], 'DEMO-999')
 
     def test_no_cross_site_mutations_or_unsafe_nfo(self):
         self.assertEqual(self.request('/api/settings', {}, {'Origin': 'https://evil.example'})[0], 403)
@@ -293,6 +373,85 @@ class AppTest(unittest.TestCase):
                 self.assertIn('scheme=' + urlsplit(address).scheme + ';', links['mpv'])
         for address in ('http://proxy.example:bad', 'http://proxy.example:65536', 'http://proxy.example:0'):
             self.assertEqual(self.request('/api/settings', {'proxy_url': address})[0], 400)
+        self.assertEqual(self.request('/api/settings', {'proxy_url': ''})[0], 400)
+
+    def test_strm_service_uses_original_route_instead_of_another_emby_library(self):
+        requests = []
+
+        class Provider(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.command, self.path))
+                if self.path.startswith('/strm/'):
+                    self.send_response(302)
+                    self.send_header('Location', 'https://video.example.test/synthetic.mp4')
+                else:
+                    self.send_response(401)  # This library cannot authenticate MAXHUB's IDs/tickets.
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+
+            do_HEAD = do_GET
+
+            def log_message(self, *args):
+                pass
+
+        provider = ThreadingHTTPServer(('127.0.0.1', 0), Provider)
+        thread = threading.Thread(target=provider.serve_forever, daemon=True)
+        thread.start()
+        try:
+            endpoint = f'http://127.0.0.1:{provider.server_port}'
+            movie = self.movie()
+            resource = self.app.store.resource(movie['resources'][0]['id'])
+            file = Path(resource['path'])
+            route = '/strm/fictional-pickcode/synthetic_token/Test%20video.mp4?signature=a%2Fb&x=1'
+            original = 'http://old-service.example:18081' + route
+            file.write_text(original, encoding='utf-8')
+            keys = {k: self.app.store.get(k) for k in ('api_key', 'signing_key', 'server_id')}
+            # Reproduce the old behavior: foreign Emby ID/authentication returns 401.
+            self.assertEqual(self.request('/api/settings', {'playback_mode': 'proxy', 'proxy_url': endpoint + '/emby302'})[0], 200)
+            old_link = urlsplit(self.request(f'/api/movies/{movie["id"]}/play', {})[2]['url'])
+            conn = http.client.HTTPConnection('127.0.0.1', provider.server_port)
+            conn.request('GET', old_link.path + '?' + old_link.query)
+            response = conn.getresponse()
+            self.assertEqual(response.status, 401)
+            response.read(); conn.close(); requests.clear()
+            status, _, settings = self.request('/api/settings', {'playback_mode': 'strm', 'proxy_url': endpoint + '/emby302/'})
+            self.assertEqual(status, 200)
+            self.assertEqual(settings['proxy_url'], endpoint)
+            self.assertEqual(self.app.source(resource), endpoint + route)
+            links = self.request(f'/api/movies/{movie["id"]}/play', {'resource_id': resource['id']})[2]
+            parsed = urlsplit(links['url'])
+            self.assertEqual(parsed.netloc, urlsplit(self.app.settings()['public_url']).netloc)
+            self.assertEqual(links['potplayer'], 'potplayer://' + links['url'])
+            for method in ('GET', 'HEAD'):
+                status, headers, _ = self.request(parsed.path + '?' + parsed.query, method=method)
+                self.assertEqual(status, 302)
+                self.assertEqual(headers['Location'], endpoint + route)
+                conn = http.client.HTTPConnection('127.0.0.1', provider.server_port)
+                conn.request(method, route)
+                response = conn.getresponse()
+                self.assertEqual(response.status, 302)
+                response.read(); conn.close()
+            self.assertEqual(requests, [('GET', route), ('HEAD', route)])
+            restored = App(self.app.store.path.parent, [self.root])
+            self.assertEqual(restored.source(restored.store.resource(resource['id'])), endpoint + route)
+            self.assertEqual(file.read_text(encoding='utf-8'), original)
+            self.assertEqual({k: restored.store.get(k) for k in keys}, keys)
+        finally:
+            provider.shutdown(); provider.server_close(); thread.join()
+
+    def test_strm_service_ipv6_keeps_signed_path_and_ignores_legacy_rewrites(self):
+        resource = self.app.store.resource(self.movie()['resources'][0]['id'])
+        file = Path(resource['path'])
+        original = 'http://old.example:5211/api/strm/play/1/file/t/old-token/s/synthetic-signature/video%20x.mp4?a=x%2Fy'
+        file.write_text(original, encoding='utf-8')
+        self.assertEqual(self.request('/api/settings', {
+            'playback_mode': 'strm', 'proxy_url': 'https://[2001:db8::4]:20443/emby302',
+            'rewrite_from': 'https://[2001:db8::4]:20443', 'rewrite_to': 'http://retired.example',
+            'strm_token_origin': 'https://[2001:db8::4]:20443', 'strm_token': 'lpk_strm_synthetic_new_token_123456'
+        })[0], 200)
+        expected = original.replace('http://old.example:5211', 'https://[2001:db8::4]:20443')
+        self.assertEqual(self.app.source(resource), expected)
+        self.assertEqual(file.read_text(encoding='utf-8'), original)
         self.assertEqual(self.request('/api/settings', {'proxy_url': ''})[0], 400)
 
     def test_provider_settings_migrate_without_resetting_user_data(self):

@@ -139,12 +139,12 @@ class Scanner:
     def __init__(self, store, roots):
         self.store, self.roots = store, [Path(r).resolve() for r in roots]
         self.lock = threading.Lock()
-        self.status = {'running': False, 'processed': 0, 'updated': 0, 'unchanged': 0, 'errors': [], 'finished': None}
+        self.status = {'running': False, 'processed': 0, 'updated': 0, 'unchanged': 0, 'removed_resources': 0, 'removed_movies': 0, 'errors': [], 'finished': None}
 
     def start(self, force=False):
         if not self.lock.acquire(blocking=False):
             return False
-        self.status = {'running': True, 'processed': 0, 'updated': 0, 'unchanged': 0, 'errors': [], 'finished': None}
+        self.status = {'running': True, 'processed': 0, 'updated': 0, 'unchanged': 0, 'removed_resources': 0, 'removed_movies': 0, 'errors': [], 'finished': None}
         threading.Thread(target=self.run, args=(force,), daemon=True).start()
         return True
 
@@ -215,10 +215,18 @@ class Scanner:
                         for error in walk_errors:
                             self.error(root, error)
                     else:
+                        self.prune_deleted(root, generation)
                         with self.store.connect() as db:
                             db.execute('UPDATE resources SET available=0 WHERE root=? AND seen<>?', (str(root), generation))
                 except (OSError, ValueError) as error:
                     self.error(root, error)
+            # Sources explicitly removed from settings no longer belong in the
+            # browsing index. Only reconcile after a fully successful scan.
+            if self.roots and not self.status['errors']:
+                with self.store.connect() as db:
+                    active = {str(root) for root in self.roots}
+                    obsolete = [r['id'] for r in db.execute('SELECT id,root FROM resources') if r['root'] not in active]
+                self.remove_records(obsolete)
         except Exception as error:
             self.error('扫描任务', error)
         finally:
@@ -228,6 +236,35 @@ class Scanner:
             finally:
                 self.status = finished
                 self.lock.release()
+
+    def prune_deleted(self, root, generation):
+        # A failed/unmounted source is not evidence that its files were deleted.
+        if not root.is_dir():
+            raise ValueError(f'目录不可用：{root}')
+        with os.scandir(root) as entries:
+            next(entries, None)
+        with self.store.connect() as db:
+            rows = db.execute('SELECT id,path FROM resources WHERE root=? AND (seen<>? OR available=0)',
+                              (str(root), generation)).fetchall()
+        missing = []
+        for row in rows:
+            try:
+                Path(row['path']).stat()
+            except FileNotFoundError:
+                missing.append(row['id'])
+            except OSError as error:
+                self.error(Path(row['path']), error)
+        if not root.is_dir():
+            raise ValueError(f'目录不可用：{root}')
+        with os.scandir(root) as entries:
+            next(entries, None)
+        self.remove_records(missing)
+
+    def remove_records(self, identities):
+        if identities:
+            resources, movies = self.store.remove_resources(identities)
+            self.status['removed_resources'] += resources
+            self.status['removed_movies'] += movies
 
     def error(self, path, error):
         if len(self.status['errors']) < 200:

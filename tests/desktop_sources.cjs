@@ -8,7 +8,7 @@ const path=require('node:path');
   const base=process.env.MAXHUB_TEST_URL||'http://127.0.0.1:18099';
   const extra=path.resolve('.test-data/settings-sources/测试 & 追加');
   mkdirSync(extra,{recursive:true});mkdirSync('artifacts',{recursive:true});
-  const source='https://example.test/api/strm/play/1/settings-file/t/old-token/f/demo.mp4?x=a%2Fb';
+  const source='https://example.test/strm/fictional-pickcode/synthetic_browser_token/demo.mp4?x=a%2Fb';
 
   try{
     for(const width of [1440,1100]){
@@ -60,7 +60,7 @@ const path=require('node:path');
         await page.waitForFunction(async()=>!(await (await fetch('/api/scan')).json()).running);
         let movies=await (await page.request.get(base+'/api/movies?search=DESK-000')).json();
         assert.equal(movies.total,1);
-        const port=page.getByLabel('反代端口',{exact:true}),address=page.getByLabel('Emby302 地址',{exact:true});
+        const port=page.getByLabel('反代端口',{exact:true}),address=page.getByLabel('播放服务地址',{exact:true});
         const saveButton=page.getByRole('button',{name:'保存播放连接',exact:true});
         const saveConnection=async (value,number)=>{
           await address.fill(value);await port.fill(number);
@@ -68,11 +68,11 @@ const path=require('node:path');
           assert.equal(response.status(),200);return response.json();
         };
         assert.equal(await address.inputValue(),'');assert.equal(await port.isDisabled(),false);
-        let settings=await saveConnection('http://proxy.example:5211','11510');
+        let settings=await saveConnection('http://proxy.example:5211/emby302','11510');
         await page.getByText('播放连接已保存',{exact:true}).waitFor();
-        assert.deepEqual(patches.at(-1),{playback_mode:'proxy',proxy_url:'http://proxy.example:11510/',rewrite_from:'',rewrite_to:'',strm_token_origin:'',strm_token:''});
+        assert.deepEqual(patches.at(-1),{playback_mode:'strm',proxy_url:'http://proxy.example:11510',rewrite_from:'',rewrite_to:'',strm_token_origin:'',strm_token:''});
         assert.equal(settings.strm_token_configured,false);assert.equal(settings.public_url,original.public_url);
-        assert.equal(settings.api_key,original.api_key);assert.equal(settings.playback_mode,'proxy');
+        assert.equal(settings.api_key,original.api_key);assert.equal(settings.playback_mode,'strm');
         const movie=await (await page.request.get(base+'/api/movies/'+movies.items[0].id)).json();
         const resource=movie.resources.find(r=>r.name==='DESK-000-CD1.strm');
         const play=async()=>{
@@ -80,22 +80,24 @@ const path=require('node:path');
           assert.equal(response.status(),200);return response.json();
         };
         let links=await play(),url=new URL(links.url);
-        assert.equal(url.origin,'http://proxy.example:11510');
+        assert.equal(url.origin,new URL(original.public_url).origin);
+        assert(!url.pathname.includes('/emby302/'));
         assert.equal(links.potplayer,'potplayer://'+links.url);
         const redirect=await page.request.get(base+url.pathname+url.search,{maxRedirects:0});
-        assert.equal(redirect.status(),302);assert.equal(redirect.headers().location,source);
+        assert.equal(redirect.status(),302);assert.equal(redirect.headers().location,source.replace('https://example.test','http://proxy.example:11510'));
         assert.equal(readFileSync(strm,'utf8'),source);
         await page.reload();await input.waitFor();assert.equal(await port.inputValue(),'11510');
         assert.equal(await address.inputValue(),'http://proxy.example:11510/');
         await page.evaluate(()=>scrollTo(0,0));
         await page.screenshot({path:`artifacts/desktop-sources-${width}.png`,fullPage:true});
-        // HTTPS, IPv6 and encoded path prefixes survive edits; the separate port takes precedence.
+        // Only the service origin changes; original signed STRM routes and queries survive.
         settings=await saveConnection('https://[2001:db8::4]:19443/media%20route/','20443');
-        assert.equal(settings.proxy_url,'https://[2001:db8::4]:20443/media%20route');
-        links=await play();assert(links.url.startsWith(settings.proxy_url+'/Videos/'));
-        assert(links.mpv.includes('scheme=https;'));
+        assert.equal(settings.proxy_url,'https://[2001:db8::4]:20443');
+        links=await play();assert.equal(new URL(links.url).origin,new URL(original.public_url).origin);
+        const ipv6url=new URL(links.url),ipv6redirect=await page.request.get(base+ipv6url.pathname+ipv6url.search,{maxRedirects:0});
+        assert.equal(ipv6redirect.headers().location,source.replace('https://example.test','https://[2001:db8::4]:20443'));
         settings=await saveConnection('https://proxy.example/gateway','443');
-        assert.equal(settings.proxy_url,'https://proxy.example/gateway');
+        assert.equal(settings.proxy_url,'https://proxy.example');
         await page.reload();await input.waitFor();assert.equal(await port.inputValue(),'443');
         const beforeInvalid=patches.length;
         for(const value of ['javascript:bad','http://user:pass@proxy.example','http://proxy.example/?key=bad','http://proxy.example/#bad','http://bad host','']){
@@ -107,25 +109,33 @@ const path=require('node:path');
         assert.equal(patches.length,beforeInvalid);
         await port.fill('');await saveButton.click();await page.locator('#playback-feedback.error').waitFor();
         assert.equal(patches.length,beforeInvalid);
-        // A local forwarding proxy stands in for any Emby302 implementation; no real provider contacted.
-        const http=require('node:http'),proxyRequests=[];
-        const proxy=http.createServer((request,response)=>{
-          proxyRequests.push(request.url);
-          const upstream=http.request(new URL(request.url.replace(/^\/gateway/,''),base),{method:request.method},incoming=>{
-            response.writeHead(incoming.statusCode,incoming.headers);incoming.pipe(response);
-          });
-          upstream.on('error',error=>response.destroy(error));request.pipe(upstream);
-        });
-        await new Promise(resolve=>proxy.listen(0,'127.0.0.1',resolve));
-        try{
-          settings=await saveConnection('http://127.0.0.1/gateway',String(proxy.address().port));
-          links=await play();
-          for(const method of ['get','head']){
-            const forwarded=await page.request[method](links.url,{maxRedirects:0});
-            assert.equal(forwarded.status(),302);assert.equal(forwarded.headers().location,source);
+        // A separate Emby library rejects MAXHUB IDs; its STRM route still works without that auth.
+        const http=require('node:http'),providerRequests=[];
+        const provider=http.createServer((request,response)=>{
+          providerRequests.push(request.url);
+          if(request.url.startsWith('/emby302/')){response.writeHead(401);response.end();return;}
+          if(request.url===new URL(source).pathname+new URL(source).search){
+            response.writeHead(302,{Location:'https://media.example.test/fictional.mp4'});response.end();return;
           }
-          assert.equal(proxyRequests.length,2);assert(proxyRequests.every(value=>value.startsWith('/gateway/Videos/')));
-        }finally{await new Promise(resolve=>proxy.close(resolve));}
+          response.writeHead(404);response.end();
+        });
+        await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));
+        try{
+          settings=await saveConnection('http://127.0.0.1/emby302',String(provider.address().port));
+          links=await play();const entry=new URL(links.url);
+          const foreign=await page.request.get(settings.proxy_url+'/emby302'+entry.pathname+entry.search,{maxRedirects:0});
+          assert.equal(foreign.status(),401);providerRequests.length=0;
+          for(const method of ['get','head']){
+            const signed=await page.request[method](base+entry.pathname+entry.search,{maxRedirects:0});
+            assert.equal(signed.status(),302);
+            const target=new URL(signed.headers().location);
+            assert.equal(target.origin,settings.proxy_url);assert.equal(target.pathname,new URL(source).pathname);assert.equal(target.search,new URL(source).search);
+            const final=await page.request[method](target.href,{maxRedirects:0});
+            assert.equal(final.status(),302);assert.equal(final.headers().location,'https://media.example.test/fictional.mp4');
+          }
+          assert.equal(providerRequests.length,2);assert(providerRequests.every(value=>!value.startsWith('/emby302/')));
+          assert.equal(readFileSync(strm,'utf8'),source);
+        }finally{await new Promise(resolve=>provider.close(resolve));}
         settings=await saveConnection('','');await page.getByText('已恢复 STRM 原地址',{exact:true}).waitFor();
         assert.equal(settings.playback_mode,'direct');assert.equal(settings.proxy_url,'');
         assert.equal(settings.rewrite_to,'');assert.equal(settings.strm_token_configured,false);
@@ -144,7 +154,7 @@ const path=require('node:path');
         await page.locator('#media-sources').scrollIntoViewIfNeeded();
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         assert.deepEqual(errors,[]);
-        console.log(`PASS settings ${width}: add/remove/duplicate/invalid sources, draft/persistence, generic address/port, provider switch, validation, forwarding proxy GET/HEAD signed 302, direct restore and unchanged STRM`);
+        console.log(`PASS settings ${width}: add/remove/duplicate/invalid sources, draft/persistence, generic address/port, provider switch, validation, foreign Emby 401 reproduction and STRM GET/HEAD 302, direct restore and unchanged STRM`);
       }catch(error){await page.screenshot({path:`artifacts/settings-failure-${width}.png`,fullPage:true});throw error;}finally{
         await page.waitForFunction(async()=>!(await (await fetch('/api/scan')).json()).running);
         releaseScan();writeFileSync(strm,originalStrm);
