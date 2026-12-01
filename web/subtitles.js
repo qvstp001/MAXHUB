@@ -36,7 +36,7 @@ globalThis.SubtitleControls=class SubtitleControls {
     track.onload=()=>{
       if(!this.current(version)||track!==this.track)return;
       const delay=this.saved.delay||0;
-      for(const cue of Array.from(track.track.cues||[])){const start=Math.max(0,cue.startTime+delay);cue.endTime=Math.max(start+.001,cue.endTime+delay);cue.startTime=start;}
+      for(const cue of Array.from(track.track.cues||[])){const start=Math.max(0,cue.startTime+delay);cue.endTime=Math.max(start+.001,cue.endTime+delay);cue.startTime=start;cue.line=-4;}
       track.track.mode='showing';this.status('字幕已加载。正数延后，负数提前。');
     };
     track.onerror=()=>{if(this.current(version)&&track===this.track)this.status('字幕加载失败，可重新选择或下载后检查。',true);};

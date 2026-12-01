@@ -27,16 +27,30 @@ const assert=require('node:assert/strict');
    const close=()=>page.getByRole('button',{name:'关闭详情',exact:true}).click();
    const geometry=async()=>{
     const box=await page.locator('#detail').evaluate(d=>({scroll:d.scrollWidth,width:d.clientWidth}));assert(box.scroll<=box.width+1);
-    const play=await page.getByRole('button',{name:'网页播放',exact:true}).boundingBox();assert(play.y>40&&play.y+play.height<page.viewportSize().height-20);
+    const playButton=page.getByRole('button',{name:'网页播放',exact:true});await playButton.scrollIntoViewIfNeeded();
+    const play=await playButton.boundingBox();assert(play.y>40&&play.y+play.height<page.viewportSize().height-20);
     const columns=await page.locator('.detail-shell').evaluate(d=>[...d.children].map(e=>e.getBoundingClientRect().toJSON()));assert(columns[0].right<columns[1].left);
    };
-   const firstScreen=async()=>{
-    assert((await page.locator('.detail-art-main').boundingBox()).height<=181);
+   const coverAndNfo=async()=>{
+    const cover=await page.locator('.detail-art-main').boundingBox(),dialog=await page.locator('#detail').boundingBox();
+    assert(cover.width>dialog.width*.6,'Cover should occupy most of the detail width');
+    assert(cover.height>300&&cover.y>=40&&cover.y+cover.height<page.viewportSize().height-24);
+    const summary=page.locator('.detail-summary');assert(await summary.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
     for(const selector of ['.detail-cast','.detail-plot']){
-     const box=await page.locator(selector).boundingBox();assert(box.y>=40&&box.y+box.height<page.viewportSize().height-24,selector+' should fit the first screen');
+     const section=page.locator(selector);await section.locator('h3').scrollIntoViewIfNeeded();
+     const box=await section.locator('h3').boundingBox(),side=await summary.boundingBox();
+     assert(box.y>=side.y&&box.y+box.height<=side.y+side.height+1,selector+' should be reachable within the NFO panel');
+     assert(Math.abs((await page.locator('.detail-art-main').boundingBox()).y-cover.y)<1,'Reading NFO must not scroll the cover away');
     }
+    await summary.evaluate(e=>{e.scrollTop=0;});
+    await summary.focus();const title=await page.locator('#detail-title').textContent();
+    await page.keyboard.press('ArrowRight');assert.equal(await page.locator('#detail-title').textContent(),title);
+    if(await summary.evaluate(e=>e.scrollHeight>e.clientHeight+1)){
+     await page.keyboard.press('ArrowDown');await page.waitForFunction(()=>document.querySelector('.detail-summary').scrollTop>0);
+    }
+    await summary.evaluate(e=>{e.scrollTop=0;});await page.getByRole('button',{name:'关闭详情',exact:true}).focus();
    };
-   await open();await geometry();await firstScreen();
+   await open();await geometry();await coverAndNfo();
    assert.equal(await page.locator('.detail-resource-location').isVisible(),false);
    assert.equal(await page.locator('video').getAttribute('src'),null);
    for(const theme of ['light','dark']){
@@ -46,12 +60,12 @@ const assert=require('node:assert/strict');
    await page.locator('#detail').getByRole('button',{name:'海报',exact:true}).click();
    await page.waitForFunction(()=>document.querySelector('.detail-art-main').dataset.art==='poster');await geometry();
    await page.locator('.detail-source summary').click();assert(await page.locator('.detail-resource-location a').isVisible());
-   await close();variant='dense';await open();await geometry();await firstScreen();
+   await close();variant='dense';await open();await geometry();await coverAndNfo();
    const preview=await page.locator('.detail-plot p').boundingBox();
    await page.getByRole('button',{name:'展开全文',exact:true}).click();
    assert((await page.locator('.detail-plot p').boundingBox()).height>preview.height);
    await page.getByRole('button',{name:'收起简介',exact:true}).click();
-   await page.locator('#detail').evaluate(d=>{d.scrollTop=0;});await firstScreen();
+   await page.locator('#detail').evaluate(d=>{d.scrollTop=0;});await coverAndNfo();
    await close();variant='long';await open();await geometry();
    await page.locator('.subtitle-tools summary').click();await page.getByRole('button',{name:'搜索字幕',exact:true}).scrollIntoViewIfNeeded();
    assert(await page.getByRole('button',{name:'搜索字幕',exact:true}).isVisible());
