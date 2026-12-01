@@ -9,7 +9,7 @@ assert.equal(browse.parse('#library/search/ABC%2F001').search,'ABC/001');
 assert.equal(browse.parse('#library?page=-9&sort=unsafe&folder=outside').page,1);
 assert.equal(browse.parse('#library?page=bad').page,1);
 assert.equal(browse.parse('#library?folder=outside').folder,'');
-assert.equal(browse.parse('#library?sort=unsafe').sort,'added');
+assert.equal(browse.parse('#library?sort=unsafe').sort,'title');
 const listState={...value,list:'abcdef0123456789abcdef01'};
 assert.deepEqual(browse.parse(browse.href(listState)),{...listState,tags:['标签+1','标签 2']});
 assert.equal(browse.parse('#library?list=../unsafe').list,'');
@@ -24,3 +24,9 @@ assert.equal(browse.parse('#actors/actor/abc').view,'actors');
 assert.equal(browse.parse('#fields/studio/abc').view,'fields');
 assert.deepEqual(browse.parse(browse.href({...browse.defaults(),view:'actors',actor:'甲',studio:'乙',tags:['一'],page:2})),{...browse.defaults(),view:'actors',actor:'甲',studio:'乙',tags:['一'],page:2});
 console.log('PASS browse address round-trip, combined filters, Unicode, pagination and legacy links');
+
+assert.equal(browse.defaults().sort,'title');
+assert.equal(browse.parse('#library').sort,'title');
+assert.equal(browse.href({...browse.defaults(),sort:'title'}),'#library');
+assert.equal(browse.href({...browse.defaults(),sort:'added'}),'#library?sort=added');
+assert.equal(browse.parse('#library?sort=added').sort,'added');

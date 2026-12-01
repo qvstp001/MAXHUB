@@ -1,6 +1,6 @@
 # MAXHUB
 
-面向 **fnOS NAS、Docker 和局域网单用户**的轻量 STRM 媒体库。读取本地已刮削的 NFO、海报和演员头像，通过通用 Emby302 反代连接设备上的播放器。
+面向 **fnOS NAS、Docker 和局域网单用户**的轻量 STRM 媒体库。读取本地已刮削的 NFO、海报和演员头像，按 STRM 的真实播放路径连接设备上的播放器。
 
 [![Docker image](https://github.com/qvstp001/MAXHUB/actions/workflows/publish-image.yaml/badge.svg)](https://github.com/qvstp001/MAXHUB/actions/workflows/publish-image.yaml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
@@ -9,11 +9,11 @@
 
 ## 能做什么
 
-- 按演员、厂商、标签和目录浏览；支持搜索、组合筛选、分页与横竖封面。
+- 按演员、厂商、标签和目录浏览；支持搜索、组合筛选、分页与横竖封面，默认按番号升序。
 - 演员与厂商资料页、演员收藏、自定义影片清单。
 - 本地海报、剧照、演员头像及按需缩略图缓存；支持 Gfriends、AVBase、Minnano 多来源头像补全、中文姓名转换、候选确认与批量刮削；可上传自定义头像、手动合并演员别名。
 - 迅雷、SubtitleCat 字幕搜索、按语言缓存和下载，网页原生字幕及时间偏移。
-- 多个 STRM 资源按影片归并，增量扫描与定时扫描。
+- 多个 STRM 资源按影片归并，增量扫描与定时扫描；扫描同步已删除资源，最后一个资源删除后清除影片索引，保留个人记录。
 - 反代所需的 Emby 兼容接口、签名 302 播放链接、网页原生播放、PotPlayer、mpv 和 M3U。
 
 网页无需密码，适合局域网使用。来源目录只读；不改写 NFO、不移动媒体，不下载、代理或转码视频。界面以桌面使用为主。
@@ -46,7 +46,7 @@ SCAN_INTERVAL=1800
 LIBRARY_ROOTS=[]
 ```
 
-默认端口为 8099，媒体来源为空。`MEDIA_PATH` 供后续只读挂载使用；`PLAYBACK_PROXY_URL` 可填播放器可访问的完整 Emby302 反代入口，留空使用 STRM 地址直连。也可启动后在「设置 → 通用 Emby302 反代」填写地址与端口（例如 `11510`）。`SCAN_INTERVAL=0` 关闭定时扫描；已有来源时启动扫描一次，没有来源时不扫描。
+默认端口为 8099，媒体来源为空。`MEDIA_PATH` 供后续只读挂载使用；`PLAYBACK_PROXY_URL` 保留专用 Emby 反代的旧初始化语义，留空使用 STRM 原地址。通用播放服务请启动后在「设置 → 通用 STRM 播放连接」填写地址和端口（例如 `11510`）；只替换 STRM 的服务 origin，保留真实路径和令牌。`SCAN_INTERVAL=0` 关闭定时扫描；已有来源时启动扫描一次，没有来源时不扫描。
 
 ### 2. 启动
 
@@ -86,7 +86,7 @@ docker compose -f compose.ghcr.yaml up -d
 
 ## 文档
 
-- [使用指南](docs/USAGE.md)：收藏、清单、目录、媒体布局、通用反代配置及数据迁移。
+- [使用指南](docs/USAGE.md)：收藏、清单、目录、媒体布局、通用 STRM 播放配置及数据迁移。
 - [开发交接](docs/DEVELOPMENT.md)：本地开发、测试与 Docker 镜像发布。
 - [浏览接口](docs/API.md) · [验证记录](docs/validation.md) · [桌面交互说明](docs/desktop-ui-review.md)。
 

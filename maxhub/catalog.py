@@ -80,7 +80,7 @@ class Catalog:
                     index_resource(db, row['id'], row['root'], row['path'])
                 db.execute("INSERT INTO settings VALUES ('catalog_version','1')")
 
-    def movies(self, *, page=1, limit=60, search='', sort='added', status='', favorite=False,
+    def movies(self, *, page=1, limit=60, search='', sort='title', status='', favorite=False,
                actor='', tag='', studio='', series='', root='', folder='', recursive=True, list_id=''):
         if page < 1 or not 1 <= limit <= 100:
             raise ValueError('页码至少为 1，每页数量为 1–100')

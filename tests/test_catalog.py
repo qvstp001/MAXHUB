@@ -41,7 +41,8 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual([p['total'] for p in pages], [127]*3)
         ids = [m['id'] for p in pages for m in p['items']]
         self.assertEqual(len(set(ids)), 127)
-        self.assertEqual(ids[0], f'{126:032x}')
+        self.assertEqual(ids[0], f'{0:032x}')
+        self.assertEqual(self.store.catalog.movies(sort='added')['items'][0]['id'], f'{126:032x}')
         self.assertEqual(self.store.catalog.movies(page=999)['page'], 3)
         self.assertEqual(self.store.catalog.movies(sort='title')['items'][0]['code'], 'TEST-000')
 
