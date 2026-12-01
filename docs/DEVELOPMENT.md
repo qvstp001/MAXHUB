@@ -75,7 +75,7 @@ $env:HOST='127.0.0.1'
 
 ## 验证
 
-本地原生播放器控制栏优化待用户验收，尚未发布或部署NAS。仅增加自有`web/player.js`、`player.css`，服务只扩展两项静态白名单，播放API/CSP/302和浏览器解码保持。新增`node tests/desktop_player_controls.cjs`验证无CORS虚构跨端口双302、真实H.264/AAC、拖动松手提交、键盘、全屏、字幕和偏好。`python tests/player_preview.py`提供本机18098预览，自带40秒虚构图形静音视频，无需FFmpeg，数据在忽略的`.test-data/native-player-preview`；不连接NAS或真实媒体。
+原生播放器控制栏使用自有`web/player.js`、`player.css`，服务只扩展两项静态白名单，播放API/CSP/302和浏览器解码保持。`node tests/desktop_player_controls.cjs`验证无CORS虚构跨端口双302、真实H.264/AAC、拖动松手提交、键盘、全屏、字幕和偏好。`python tests/player_preview.py`提供本机18098预览，自带40秒虚构图形静音视频，无需FFmpeg，数据在忽略的`.test-data/native-player-preview-v2`；不连接NAS或真实媒体。
 
 将下面的 `python` 替换为虚拟环境 Python，或先激活环境：
 
